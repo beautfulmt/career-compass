@@ -1,0 +1,4 @@
+interface:
+  display_name: "职业探索手册"
+  short_description: "通过访谈和职业体验，比较适合的工作、收入与可行的转行路径"
+  default_prompt: "用 $career-compass 帮我认识自己，找到适合我且能落地的职业方向。"

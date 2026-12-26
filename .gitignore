@@ -1,0 +1,21 @@
+# Only distribute the skill and its documentation.
+/*
+!/.gitignore
+!/README.md
+!/SKILL.md
+!/agents/
+!/assets/
+!/references/
+!/scripts/
+!/启动职业漫游.command
+!/启动豆包职业漫游.command
+**/.DS_Store
+**/.env*
+**/*.log
+**/*.zip
+**/*.json
+**/*.jsonl
+**/node_modules/
+**/.personal/
+**/.work/
+**/output/

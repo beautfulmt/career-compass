@@ -1,0 +1,226 @@
+'use strict';
+// Offline suggestions are retrieval hypotheses. Only the user can confirm a fit.
+const Finder = (() => {
+  const C = typeof module !== 'undefined' && module.exports ? require('../scripts/engine.js') : Compass;
+  const words = s => typeof s === 'string' ? s.split(/[、\s，,]+/).filter(Boolean) : [];
+  const strings = a => Array.isArray(a) ? [...new Set(a.filter(x => typeof x === 'string' && x.trim()))] : [];
+  const names = j => [j.name, ...words(j.aliases)];
+  const activities = {
+    发现需求:['用户研究员 产品经理 用户运营 职业指导师 管理咨询顾问 招聘专员 组织发展专员 品牌策划 适老化改造设计师 旅行定制师 统计调查员 人工智能产品经理 产品助理',/需求|访谈|用户反馈|顾客需求|了解.*偏好|生活习惯|研究受众/],
+    分析规律:['数据分析师 经营分析师 财务分析师 审计员 行业研究员 风险管理专员 广告投放优化师 供应链计划员 工程造价员 能源管理专员 酒店收益管理专员 运动数据分析师 科研助理 经营分析助理 遥感数据处理员',/数据分析|销售分析|统计|比较.*表现|预测|核算|分析师|测算|数据判读|偏差|实验/],
+    表达创作:['内容策划 视觉设计师 编导 视频剪辑师 课程设计师 包装设计师 三维建模师 游戏设计师 陈列设计师 摄影师 摄像师 动画师 新闻编辑 编剧 主持人 图书编辑 翻译 插画师 策展人 音乐制作人 广告文案 建筑设计师 景观设计师 服装设计师 化妆师 宠物摄影师 技术写作工程师',/排版|写作|设计师|叙事|配色|色彩|讲解|手绘|创作|构图|编写|直播|摄影/],
+    动手制作:['插花花艺师 木工 西式面点师 装配工 数控机床操作工 设备维修技术员 中式烹调师 咖啡师 裱花师 服装制版师 缝纫工 美发师 美甲师 宠物美容师 洗衣师 家电清洗员 陶瓷制作师 皮具制作师 电工 焊工 家电维修工 汽车维修工 自行车维修工',/手工|造型|打样|制图|实操|设备维护|剪裁|工艺|装配|调配饮品|维修/],
+    帮助他人:['企业培训师 社会工作者 中学教师 小学教师 幼儿教师 职业技能培训教师 临床医师 护士 药师 养老护理员 康复治疗师 医疗导诊员 政务服务专员 社区工作者 电商客服 客户服务专员 物业管家 农业技术推广员 餐饮服务员 美容师 健身教练 团课教练 体育教师 专项运动教练 宠物行为训练师 兽医师 家政服务员 育婴员 居家养老服务员 轨道交通站务员 乘务员 列车乘务员',/带教|倾听|辅导|引导|协助|教学|指导|培训|照护|解答|教学|鼓励|示范/],
+    组织推进:['项目经理 会展策划 社群运营 教务专员 公益项目专员 人力资源专员 行政专员 商务秘书 物流调度员 快递员 国际货运代理 施工项目协调员 生产计划员 固废管理专员 餐厅领班 导游 景区运营专员 体育赛事运营 体育场馆管理员 婚礼策划师 货运司机 公交调度员 民航地勤 客服组长 门店督导',/协调|统筹|组织|排期|计划员|排程|带教|排班|项目推进|管理排班/],
+    经营生意:['零售店长 商品运营 电商运营 跨境电商运营 市场活动策划 采购专员 农业经理人 农产品经纪人 民宿管家 零售运营专员 餐饮店长',/经营|成交|门店|复购|销售|库存|利润|出品|收益|转化/],
+    改善体验:['交互设计师 产品经理 界面设计师 产品运营 软件实施顾问 医院运营专员 工业设计师 室内设计师 整理收纳师 数字内容无障碍测试员',/流程设计|改善服务|用户|交互|可用性|优化|改造|反馈改进|产品经理|服务流程/],
+    研究技术:['人工智能应用工程师 前端开发工程师 后端开发工程师 软件测试工程师 机器学习工程师 数据工程师 机械设计工程师 工艺工程师 工业机器人操作员 光伏运维技术员 风电运维技术员 环保工程师 地理信息工程师 材料测试工程师 人工智能产品经理 智能体应用配置员 数字孪生工程技术人员 工业产品数字建模师 无人机驾驶员',/编程|故障|算法|技术员|计算机|软件|人工智能|测试|工艺|工程师|机械|模型评估/],
+    自然观察:['园艺师 林业调查员 环境监测员 环境教育讲师 果树栽培工 畜牧场管理员 水产养殖员 宠物饲养员 动物园饲养员',/植物|田间|生态|环境观察|自然行为|动物|花艺|林地|观测|遥感|农业|农场/],
+    细致核对:['质量检验员 会计 数据标注员 病案信息技术人员 出纳 银行柜员 保险理赔员 法务专员 合规专员 律师助理 公共事务文员 档案管理员 收银员 仓库管理员 分拣员 供应商质量工程师 工程资料员 可持续发展专员 食品质量管理员 客房服务员 宠物医院前台 网约车驾驶员 公交驾驶员 测绘技术员 计量检定员 知识产权专员 客服质检员 人工智能训练师',/核对|校核|核查|复核|核验|审读|抽查|质检|校验|抽检|完整性|精度|审核/],
+    说服沟通:['商务拓展经理 销售代表 导购员 客户成功经理 博物馆讲解员 电商主播 大客户经理 茶艺师 酒店前台 研学旅行指导师 服装搭配师 健身会籍顾问 宠物门店店员 售前顾问',/沟通|倾听|谈判|协商|介绍|演示|讲解|展示|汇报|议价|解释/]
+  };
+  const labels=Object.keys(activities);
+  const core=Object.fromEntries(labels.map(k=>[k,new Set(words(activities[k][0]))]));
+  const values={
+    创造价值:'看一位使用者是否真的省了时间或减少了困难',
+    稳定收入:'核实固定工资、浮动部分和淡旺季差别',
+    自主安排:'核实哪些环节能自己决定时间和做法',
+    持续成长:'了解半年后能否独立负责更复杂的任务',
+    生活平衡:'核实排班、加班频率和下班后的响应要求',
+    专业认可:'了解作品如何评审、个人贡献如何被看见'
+  };
+  // Context only affects search order. A degree or job title never implies proficiency.
+  const cues=[
+    ['产品经理 C端 产品设计 产品策划 产品逻辑','产品经理 交互设计师 人工智能产品经理 用户研究员'],
+    ['ai 人工智能 大模型 智能体 vibecoding','人工智能产品经理 人工智能应用工程师 智能体应用配置员 人工智能训练师'],
+    ['数据分析 统计学 excel 表格 sql 分析数据 数据报表','数据分析师 经营分析师 经营分析助理 财务分析师 数据工程师'],
+    ['软件工程 计算机 编程 前端 写代码 python 开发','前端开发工程师 后端开发工程师 软件测试工程师 人工智能应用工程师 数据工程师'],
+    ['美术 绘画 画画 平面设计 视觉 绘图 排版','插画师 视觉设计师 界面设计师 包装设计师'],
+    ['审美 交互 ui 原型 像素 体验设计','交互设计师 界面设计师 视觉设计师 工业设计师'],
+    ['新闻 传播 文学 写作 写文章 文案 中文 汉语言','内容策划 图书编辑 广告文案 新闻编辑 编剧 技术写作工程师'],
+    ['影视 电影 视频 剪辑 影像 短片','编导 视频剪辑师 摄像师 动画师'],
+    ['音乐 声音 音频 编曲','音乐制作人 视频剪辑师'],
+    ['摄影 拍照','摄影师 摄像师 宠物摄影师'],
+    ['自媒体 内容创作 博主 做攻略 公众号','内容策划 编导 图书编辑 广告文案 课程设计师'],
+    ['游戏攻略 教别人 讲解 科普 教程 讲明白','课程设计师 技术写作工程师 企业培训师 博物馆讲解员'],
+    ['教学 教育 教师 师范 上课 讲课 课程 直播课','课程设计师 中学教师 小学教师 企业培训师 教务专员 研学旅行指导师'],
+    ['门店 零售 店长 库存 进销存 补货','商品运营 经营分析助理 零售店长 零售运营专员 门店督导'],
+    ['电商 网店 直播带货','电商运营 商品运营 电商主播 跨境电商运营'],
+    ['机械 机电 维修 机械设计 工科 自动化','机械设计工程师 工艺工程师 设备维修技术员 工业机器人操作员'],
+    ['园艺 种植 养花 植物 插花 花艺','插花花艺师 园艺师 景观设计师 农业技术推广员'],
+    ['宠物 小动物 养猫 养狗','宠物饲养员 宠物行为训练师 宠物美容师 宠物摄影师'],
+    ['烘焙 做甜品 面包 蛋糕','西式面点师 裱花师 咖啡师'],
+    ['木作 手工 手作 diy','木工 陶瓷制作师 皮具制作师 插花花艺师'],
+    ['财务 会计 金融','财务分析师 会计 审计员 经营分析师'],
+    ['市场营销 推广 营销','市场活动策划 品牌策划 商务拓展经理 广告投放优化师'],
+    ['客服 售后','客户服务专员 客服质检员 客户成功经理 电商客服 用户研究员']
+  ].map(([a,b])=>[words(a.toLowerCase()),new Set(words(b))]);
+  // The task id links the activity demonstrated, not the title a person must pursue.
+  const samples=[
+    '产品经理 用户研究员 交互设计师','插花花艺师 服装搭配师 裱花师','民宿管家 客户服务专员 酒店前台','新闻编辑 统计调查员','售前顾问 视觉设计师 项目经理','用户研究员 统计调查员 社会工作者',
+    '经营分析师 零售运营专员 数据分析师','会计 出纳 审计员','仓库管理员 商品运营','数据分析师 课程设计师 统计调查员','采购专员 供应链计划员','数据标注员 经营分析助理 档案管理员',
+    '课程设计师 企业培训师 技术写作工程师','中学教师 小学教师 课程设计师','项目经理 组织发展专员','客服组长 企业培训师 门店督导','社群运营 社区工作者 项目经理','职业指导师 社会工作者 客户服务专员',
+    '内容策划 广告文案 新闻编辑','编导 摄像师 视频剪辑师','视觉设计师 界面设计师 交互设计师','陈列设计师 室内设计师 整理收纳师','博物馆讲解员 策展人 导游','音乐制作人 视频剪辑师',
+    '零售店长 客服组长 生产计划员','生产计划员 施工项目协调员','物流调度员 供应链计划员','商品运营 供应链计划员 零售店长','会展策划 体育赛事运营 景区运营专员','客服组长 行政专员 门店督导',
+    '质量检验员 食品质量管理员','设备维修技术员 自行车维修工','服装制版师 木工 皮具制作师','农业技术推广员 农业经理人 果树栽培工','环境监测员 林业调查员 环境教育讲师','陶瓷制作师 皮具制作师 工业设计师',
+    '导购员 销售代表 售前顾问','市场活动策划 品牌策划','零售店长 经营分析师 餐饮店长','商务拓展经理 大客户经理 售前顾问','用户运营 用户研究员 客户成功经理','项目经理 会展策划',
+    '档案管理员 图书编辑','交互设计师 用户研究员 数字内容无障碍测试员','产品经理 政务服务专员 交互设计师','旅行定制师 研学旅行指导师','专项运动教练 企业培训师','数据分析师 广告投放优化师 产品运营',
+    '用户研究员 产品经理 课程设计师','视频剪辑师 课程设计师 内容策划','软件测试工程师 人工智能应用工程师 人工智能产品经理'
+  ].map(words);
+  const trialSignal={'想再试一次':9,'感兴趣但需要帮助':6,'能做但有点累':-3,'不想再做':-10};
+  const fallback=['课程设计师','插花花艺师','经营分析助理','物流调度员','环境监测员'];
+  const clean=t=>typeof t==='string'?t.split(/[，。；;！!?？\n]+/).map(v=>v.trim()).filter(v=>v&&!/家庭|家境|父母|亲戚|关系网|家底|渠道|人脉|家产|存款|资产|粉丝|客户资源|社会资源|个人资源|资金储备|身份证|微信|电话|邮箱|\d{7}|@/.test(v)).join('，'):'';
+  const active=(x,keep)=>strings(x).filter(k=>keep.includes(k));
+  const scoreSet=(s,j)=>{
+    const source=s.ratings&&Object.hasOwn(s.ratings,j.name)?s.ratings[j.name]:[];
+    return [0,1,2].map(i=>Array.isArray(source)&&Number.isFinite(source[i])&&source[i]>=0&&source[i]<=100?source[i]:null);
+  };
+  function signals(s){
+    const dislike=active(s.dislike,labels),like=active(s.like,labels).filter(k=>!dislike.includes(k));
+    const feedback=(Array.isArray(s.trials)?s.trials:[]).filter(t=>t&&Object.hasOwn(trialSignal,t.feeling)).map(t=>{
+      const roles=strings(t.roles);
+      return {...t,roles:roles.length?roles:samples[Number(/^T(\d\d)$/.exec(t.id)?.[1])-1]??[]};
+    });
+    const positive=[],negative=[];
+    [s.background,s.skills,s.goal,s.notes].forEach(t=>{
+      for(const phrase of clean(t).toLowerCase().split(/，|但(?:是)?|不过|转向|想改做|只想/)){
+        const p=phrase.search(/不喜欢|不想|讨厌|不考虑|拒绝|排斥|不愿|不做|不再|避开|不感兴趣|不希望|不适合/);
+        if(p<0)positive.push(phrase);
+        else if(/不感兴趣|不适合/.test(phrase))negative.push(phrase);
+        else {positive.push(phrase.slice(0,p));negative.push(phrase.slice(p));}
+      }
+    });
+    const marked=(a,text)=>a.find(v=>v.length>=2&&text.includes(v.toLowerCase()));
+    const matches=text=>cues.map(([keys,roles])=>[marked(keys,text),roles]).filter(([k])=>k);
+    return {like,dislike,feedback,positive:positive.join('，'),negative:negative.join('，'),marked,
+      wants:matches(positive.join('，')),avoids:matches(negative.join('，')),reject:new Set(strings(s.reject)),
+      priorities:active(s.priority,Object.keys(values))};
+  }
+  function assess(j,s,info){
+    const {like,dislike,feedback,positive,negative,marked,wants,avoids,reject}=info;
+    if(names(j).some(x=>reject.has(x))||marked(names(j),negative))return;
+    const direct=labels.filter(k=>core[k].has(j.name));
+    const related=labels.filter(k=>!direct.includes(k)&&activities[k][1].test([j.name,j.work,j.skills].join(' ')));
+    const tags=direct.concat(related);
+    const wanted=tags.filter(k=>like.includes(k)),concern=tags.filter(k=>dislike.includes(k));
+    const self=scoreSet(s,j),focus=names(j).includes(s.focus);
+    const termsForJob=names(j).flatMap(x=>{
+      const stem=x.replace(/(?:师|专员|员)$/,'');
+      return stem.length>=4&&stem!==x?[x,stem]:[x];
+    });
+    const a=marked(termsForJob,positive);
+    const target=marked(termsForJob,clean(s.goal).toLowerCase());
+    if(target&&negative.includes(target))return;
+    const terms=wants.filter(([,r])=>r.has(j.name)).map(([term])=>term);
+    const b=terms[0];
+    const c=marked(words(j.skills),positive);
+    const relevant=feedback.filter(t=>t.roles.length?t.roles.includes(j.name)
+      :[t.task,...words(t.skills)].some(x=>x&&[j.name,...words(j.skills)].includes(x)));
+    const preferred=relevant.find(t=>trialSignal[t.feeling]>0);
+    const avoided=relevant.find(t=>trialSignal[t.feeling]<0);
+    const evidence=[];
+    let rank=0;
+    if(focus){rank+=24;evidence.push('你希望重点了解这个方向');}
+    if(target&&a)rank+=12;
+    if(wanted.length){
+      rank+=wanted.reduce((n,k)=>n+(direct.includes(k)?7:3),0);
+      evidence.push('你想尝试'+wanted.join('、'));
+    }
+    if(a||b||c){
+      rank+=a?7:b?4:2;
+      const clues=strings([a,...terms,c].map(x=>x?.toUpperCase()==='AI'?'AI':x));
+      rank+=Math.min(4,Math.max(0,clues.length-1)*3);
+      evidence.push('你提到了「'+clues.slice(0,2).join('」「')+'」');
+    }
+    if(preferred){
+      rank+=trialSignal[preferred.feeling]+(preferred.roles[0]===j.name?2:0);
+      evidence.unshift('体验「'+(clean(preferred.task)||'相关任务')+'」时，你选了「'+preferred.feeling+'」');
+    }
+    if(self.some(x=>x!=null)){
+      const filled=self.filter(x=>x!=null);
+      rank+=filled.reduce((n,x)=>n+x,0)/filled.length/5-10;
+      evidence.push('你评价过这个方向的日常工作');
+    }
+    const warn=[];
+    if(concern.length){rank-=concern.reduce((n,k)=>n+(direct.includes(k)?14:6),0);warn.push('包含你想少做的「'+concern.join('、')+'」');}
+    if(avoided){rank+=trialSignal[avoided.feeling];warn.push('类似体验中你选了「'+avoided.feeling+'」');}
+    if(avoids.some(([,r])=>r.has(j.name))){rank-=15;warn.push('与你提到的排斥方向有交集');}
+    if(!focus&&(warn.length&&rank<=0||avoided?.feeling==='不想再做'&&!preferred||self[0]!==null&&self[0]<=25))return;
+    const reason=evidence.length?evidence.slice(0,2).join('，')+'。':'跨领域对照体验，看看这件事是否吸引你。';
+    const first=direct.some(k=>like.includes(k));
+    const estimate=wanted.length?(warn.length?50:first?75:50):null;
+    const fallbackIndex=fallback.indexOf(j.name);
+    return {job:{...j,reason,activities:tags},evidence,warn,rank,estimate,self,fallbackIndex:fallbackIndex<0?100:fallbackIndex};
+  }
+  function choose(s,directory,info){
+    const pool=directory.map(j=>assess(j,s,info)).filter(Boolean);
+    const selected=[],covered=new Set(),sectors=new Set();
+    while(selected.length<5&&pool.length){
+      let best=-1,value=-Infinity;
+      pool.forEach((row,i)=>{
+        const match=row.job.activities.some(k=>info.like.includes(k)&&!covered.has(k));
+        const score=row.rank+(match?4:0)-(sectors.has(row.job.sector)?3:0)
+          -(row.rank===0?row.fallbackIndex/100:0);
+        if(score>value){best=i;value=score;}
+      });
+      const choice=pool.splice(best,1)[0];
+      selected.push(choice);
+      choice.job.activities.forEach(k=>covered.add(k));
+      sectors.add(choice.job.sector);
+    }
+    return selected;
+  }
+  function pick(s,directory){
+    return choose(s,directory,signals(s)).map(x=>x.job);
+  }
+  function jobCard(row,info){
+    const {job:j,warn,self,estimate,evidence}=row;
+    const clues=evidence.map(x=>x+'。');
+    const scores=[...self,...Array(9).fill(null)];
+    if(self[0]===null&&estimate!==null){
+      scores[0]=estimate;
+      clues.push(estimate===75?'兴趣暂估 75，选中了该岗位的主要活动。可用自己对岗位的评价替换。':'兴趣暂估 50，只有部分活动重合，或存在不想做的部分。');
+    }
+    if(self.some(x=>x!=null))clues.push('岗位自评包含'+self.map((x,i)=>x===null?'':['兴趣','工作方式','价值观'][i]).filter(Boolean).join('、')+'。');
+    const near=words(j.adjacent).filter(x=>!info.reject.has(x)&&!info.negative.includes(x));
+    const art=/维修|机械|设备|装配/.test(j.name)?3:['动手制作','自然观察'].includes(j.activities[0])?2:j.activities[0]==='研究技术'?3:
+      ['分析规律','细致核对'].includes(j.activities[0])?0:1;
+    return {name:j.name,art,gate:'unknown',trust:'初步',scores,why:j.reason+'主要工作是'+j.work+'。',
+      gap:[...warn,'日常消耗可能来自'+j.drain,'实际要求需核对'].join('。')+'。',
+      try:j.trial,evidence:clues.concat(['先用小样检验「'+j.skills+'」，不要把兴趣当作熟练度。']),near};
+  }
+  function practice(j,priority){
+    return {name:'试做 · '+j.name,trade:'只估算试做用时，不含入职准备。'+(priority?'重点'+values[priority]+'。':'记录愿意继续和最想交给别人的部分。'),
+      steps:[
+        {name:'了解工作日常',hours:[1,2],do:'对照两份相同职级的公开岗位说明，标出「'+j.work+'」相关任务。',pass:'能说出核心任务、反复出现的要求和需要另核的准入条件。'},
+        {name:'尝试一项任务',hours:[1,3],do:'使用虚构或公开材料，纸面模拟。'+j.trial,pass:'保留第一版，标出独立完成、需要提示及只能线下验证的部分。'},
+        {name:'决定是否深入',hours:[1,2],do:'按「'+j.entry+'」整理一页样稿或练习计划。',pass:'愿意重复且能解释过程，再换题复验。若「'+j.drain+'」难以接受，对比另一方向。'}
+      ]};
+  }
+  function report(s,directory){
+    const info=signals(s),rows=choose(s,directory,info);
+    const {like,dislike,priorities,feedback}=info;
+    const grounded=rows.filter(r=>r.rank>0&&r.evidence.length);
+    const lead=grounded[0]?.job;
+    const stage=typeof s.stage==='string'&&Object.hasOwn(C.stages,s.stage)?s.stage:'均衡';
+    const profile=[clean(s.background)&&'学习或工作背景 · '+clean(s.background),
+      like.length&&'想多做 · '+like.join('、'),dislike.length&&'想少做 · '+dislike.join('、'),
+      priorities.length&&'在意 · '+priorities.join('、'),clean(s.goal)&&'当前目标 · '+clean(s.goal),
+      clean(s.skills)&&'自述经历 · '+clean(s.skills),clean(s.notes)&&'个人补充 · '+clean(s.notes)].filter(Boolean);
+    const trials=feedback.map(t=>['体验「'+(clean(t.task)||'任务')+'」后，你选了「'+t.feeling+'」',clean(t.answer)&&'当时的回答 · '+clean(t.answer),clean(t.reflection)&&'感受 · '+clean(t.reflection)].filter(Boolean).join('。'));
+    const priority=priorities[0];
+    const p={version:1,title:lead?'先试试'+lead.name:'先找一件想试的事',
+      stage,mode:clean(s.mode)||'探索版',profile,trials,
+      summary:lead?lead.reason+'可以从「'+lead.work+'」开始。先试做，再判断是否愿意把它变成日常。':'现在线索还不够。先选一个感兴趣的活动，再试一个工作片段。',
+      jobs:rows.map(row=>jobCard(row,info)),routes:grounded.slice(0,2).map(r=>practice(r.job,priority)),
+      questions:lead?['如果「'+lead.drain+'」每周都会出现，你还愿意继续吗？','上次做类似任务时，哪些环节是你独立完成的？']:['最近一次做什么事情时，你愿意多花十分钟？'],
+      actions:lead?['7 天内 · 完成一次纸面模拟。'+lead.trial,'30 天内 · 为「'+lead.entry+'」准备一个可核对的样稿或步骤说明。','90 天内 · 核实岗位条件，结合第二次试做决定深入或换方向。']:['挑一件想尝试的任务，记录愿意再做与想跳过的部分。'],
+      sources:['依据本次选择和内置工作任务档案生成。兴趣暂估仅供探索，未核实当地招聘、收入或准入资格。']};
+    if(!lead)p.hold='暂不下结论。可更换场景或补充一段经历。';
+    const hours=Number(s.hours);
+    if(Number.isFinite(hours)&&hours>=.5&&hours<=112)p.hours=hours;
+    return C.validate(p);
+  }
+  return {pick,report};
+})();
+if(typeof module!=='undefined'&&module.exports)module.exports=Finder;

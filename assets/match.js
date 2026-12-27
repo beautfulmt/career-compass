@@ -34,7 +34,10 @@ const Finder = (() => {
     ['产品经理 C端 产品设计 产品策划 产品逻辑','产品经理 交互设计师 人工智能产品经理 用户研究员'],
     ['ai 人工智能 大模型 智能体 vibecoding','人工智能产品经理 人工智能应用工程师 智能体应用配置员 人工智能训练师'],
     ['数据分析 统计学 excel 表格 sql 分析数据 数据报表','数据分析师 经营分析师 经营分析助理 财务分析师 数据工程师'],
-    ['软件工程 计算机 编程 前端 写代码 python 开发','前端开发工程师 后端开发工程师 软件测试工程师 人工智能应用工程师 数据工程师'],
+    ['软件工程 计算机 编程 程序员 前端 后端 写代码 python 开发','前端开发工程师 后端开发工程师 软件测试工程师 人工智能应用工程师 数据工程师 机器学习工程师'],
+    ['微信小程序 @vue/cli','前端开发工程师 产品经理 软件测试工程师'],
+    ['微信生态 企业微信 渠道运营','社群运营 用户运营 市场活动策划'],
+    ['微信公众号 新媒体运营','内容策划 新闻编辑 社群运营'],
     ['美术 绘画 画画 平面设计 视觉 绘图 排版','插画师 视觉设计师 界面设计师 包装设计师'],
     ['审美 交互 ui 原型 像素 体验设计','交互设计师 界面设计师 视觉设计师 工业设计师'],
     ['新闻 传播 文学 写作 写文章 文案 中文 汉语言','内容策划 图书编辑 广告文案 新闻编辑 编剧 技术写作工程师'],
@@ -44,6 +47,8 @@ const Finder = (() => {
     ['自媒体 内容创作 博主 做攻略 公众号','内容策划 编导 图书编辑 广告文案 课程设计师'],
     ['游戏攻略 教别人 讲解 科普 教程 讲明白','课程设计师 技术写作工程师 企业培训师 博物馆讲解员'],
     ['教学 教育 教师 师范 上课 讲课 课程 直播课','课程设计师 中学教师 小学教师 企业培训师 教务专员 研学旅行指导师'],
+    ['家庭教育 婚姻家庭','社会工作者 社区工作者 课程设计师'],
+    ['居家养老','居家养老服务员 养老护理员 社会工作者'],
     ['门店 零售 店长 库存 进销存 补货','商品运营 经营分析助理 零售店长 零售运营专员 门店督导'],
     ['电商 网店 直播带货','电商运营 商品运营 电商主播 跨境电商运营'],
     ['机械 机电 维修 机械设计 工科 自动化','机械设计工程师 工艺工程师 设备维修技术员 工业机器人操作员'],
@@ -52,8 +57,13 @@ const Finder = (() => {
     ['烘焙 做甜品 面包 蛋糕','西式面点师 裱花师 咖啡师'],
     ['木作 手工 手作 diy','木工 陶瓷制作师 皮具制作师 插花花艺师'],
     ['财务 会计 金融','财务分析师 会计 审计员 经营分析师'],
-    ['市场营销 推广 营销','市场活动策划 品牌策划 商务拓展经理 广告投放优化师'],
-    ['客服 售后','客户服务专员 客服质检员 客户成功经理 电商客服 用户研究员']
+    ['固定资产 资产盘点 资产管理 核算 审计','会计 审计员 财务分析师 仓库管理员'],
+    ['数据资产 数字资产','数据工程师 数据分析师 档案管理员'],
+    ['市场营销 推广 营销 投放渠道','市场活动策划 品牌策划 商务拓展经理 广告投放优化师'],
+    ['销售 推销 电销 卖货 跑业务 拉客户','销售代表 大客户经理 商务拓展经理 导购员 健身会籍顾问 售前顾问 电商主播'],
+    ['渠道销售','销售代表 大客户经理 商务拓展经理'],
+    ['电话客服 售后邮箱 工单处理','客户服务专员 客服质检员 电商客服'],
+    ['客服 售后 电话沟通','客户服务专员 客服质检员 客户成功经理 电商客服 用户研究员']
   ].map(([a,b])=>[words(a.toLowerCase()),new Set(words(b))]);
   // The task id links the activity demonstrated, not the title a person must pursue.
   const samples=[
@@ -69,48 +79,120 @@ const Finder = (() => {
   ].map(words);
   const trialSignal={'想再试一次':9,'感兴趣但需要帮助':6,'能做但有点累':-3,'不想再做':-10};
   const fallback=['课程设计师','插花花艺师','经营分析助理','物流调度员','环境监测员'];
-  const clean=t=>typeof t==='string'?t.split(/[，。；;！!?？\n]+/).map(v=>v.trim()).filter(v=>v&&!/家庭|家境|父母|亲戚|关系网|家底|渠道|人脉|家产|存款|资产|粉丝|客户资源|社会资源|个人资源|资金储备|身份证|微信|电话|邮箱|\d{7}|@/.test(v)).join('，'):'';
+  // A public source may have a date in its path, but a URL can also contain contacts.
+  const contacts=/(?<![\w.+-])[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:微信号?|\bwx|\bwechat)\s*(?:是|为)?\s*[:：]?\s*[a-z0-9_-]{5,}|(?:身份证(?:号(?:码)?)?\s*[:：]?\s*)?\d{17}x|(?:\+?86[- ]?)?1[3-9]\d[- ]\d{4}[- ]\d{4}|\d{7,18}x?/gi;
+  function redact(value){
+    if(typeof value!=='string')return '';
+    return value.split(/(https?:\/\/[\w.:~%/@+-]+)/gi).map((part,i)=>part.replace(contacts,
+      token=>i%2&&/^(?:19|20)\d\d(?:0[1-9]|1[012])(?:0[1-9]|[12]\d|3[01])$/.test(token)?token:' ')).join('');
+  }
+  const resources=/家庭背景|家庭条件|家境|家里有|靠家里|父母(?:安排|做|是|经营)|亲戚|关系网|人脉|家底|家产|存款|资金储备|个人资产|家庭资产|自带客户|客户资源|自带渠道|个人渠道|社会资源|个人资源|粉丝\s*\d+|\d+\s*[万wW千kK]?\s*个?粉丝|有粉丝基础/;
+  // Keep the intent verb after a transition, including in “不想做销售想做教育”.
+  const transition=/但(?:是)?|不过|可是|只是|而(?:是)?|只(?=想)|(?<!不|不太|不再|不想|不太想)(?=转向|改做|想做|想转|想改做)/;
+  function clean(value){
+    if(typeof value!=='string')return '';
+    return value.split(/[,，。；;！!?？\n]+/).flatMap(part=>resources.test(part)?part.split(transition):[part])
+      .filter(part=>!resources.test(part)).map(part=>redact(part).trim()).filter(Boolean).join('，');
+  }
+  const refusal=/不(?:太)?(?:喜欢|想|愿意?|适合)|讨厌|不考虑|拒绝|排斥|不做|不再|避开|不感兴趣|没兴趣|不希望/;
+  const intent=/想|喜欢|希望|愿意|打算|考虑|计划|准备|转向|改做/;
+  const lightOnly=t=>!t.replace(/这份工作|这个行业|这个岗位|这个职业|这个专业|这行|本专业|这个|那个|它|我|自己|现在|目前|以后|已经|实在|真的|还是|很|也|对|于|再|继续|从事|做|干|搞|当|碰|下去|去|了|\s/g,'');
   const active=(x,keep)=>strings(x).filter(k=>keep.includes(k));
   const scoreSet=(s,j)=>{
     const source=s.ratings&&Object.hasOwn(s.ratings,j.name)?s.ratings[j.name]:[];
     return [0,1,2].map(i=>Array.isArray(source)&&Number.isFinite(source[i])&&source[i]>=0&&source[i]<=100?source[i]:null);
   };
-  function signals(s){
+  const marked=(a,text)=>a.find(v=>v.length>=2&&text.includes(v.toLowerCase()));
+  const matches=text=>cues.map(([keys,roles])=>[marked(keys,text),roles]).filter(([k])=>k);
+  const jobTerms=j=>names(j).flatMap(x=>{
+    const stem=x.replace(/(?:工程师|师|专员|员)$/,'');
+    return (stem.length>=4||stem==='审计')&&stem!==x?[x,stem]:[x];
+  });
+  // Match the most specific title first: “AI产品经理” and “产品经理” can be distinct choices.
+  function namedJobs(text,directory){
+    const found=new Set();
+    if(!text)return found;
+    const hits=[];
+    for(const j of directory){
+      for(const term of jobTerms(j)){
+        const key=term.toLowerCase();
+        if(key.length>=2&&text.includes(key))hits.push({key,name:j.name});
+      }
+    }
+    for(const {key,name} of hits.sort((a,b)=>b.key.length-a.key.length)){
+      if(!text.includes(key))continue;
+      found.add(name);
+      text=text.replaceAll(key,'，');
+    }
+    return found;
+  }
+  function preferences(s={},directory=[]){
+    const positive=[],negative=[];
+    let hasAntecedent=false;
+    [s.background,s.skills,s.goal,s.notes].forEach(t=>{
+      for(const phrase of clean(t).toLowerCase().split('，').flatMap(part=>part.split(transition))){
+        if(!phrase.trim()||/^(?:我|现在|目前|打算|想|计划|准备|考虑|换工作|换行|转行|转岗|跳槽|了|\s)+$/.test(phrase))continue;
+        const match=refusal.exec(phrase);
+        if(/想不想|喜不喜欢|适不适合/.test(phrase)||!match&&/不确定|不知道(?:自己)?是否|拿不准/.test(phrase)){
+          hasAntecedent=false;
+          continue;
+        }
+        if(!match){
+          positive.push(phrase);
+          hasAntecedent=true;
+          continue;
+        }
+        const prefix=phrase.slice(0,match.index),suffix=phrase.slice(match.index+match[0].length);
+        // “想做教育不想做销售” has two objects; “会计不想做了” only one.
+        const fronted=/^(?:我|本人|现在|之前|以前|曾经|一直|\s)*(?:对|做|干|搞|当|从事)/.test(prefix);
+        if(!fronted&&intent.test(prefix)&&!lightOnly(suffix)){
+          positive.push(prefix);
+          negative.push(suffix);
+        }else if(lightOnly(prefix)&&lightOnly(suffix)&&hasAntecedent){
+          negative.push(positive.pop());
+        }else negative.push(phrase);
+        hasAntecedent=false;
+      }
+    });
+    const refused=negative.join('，'),excluded=new Set(strings(s.reject));
+    if(refused){
+      // Experience alone must never override a refusal. An explicitly desired
+      // adjacent role may override a broad association, never a direct refusal.
+      const declared=positive.filter(p=>intent.test(p)).map(p=>p.slice(p.search(intent))).join('，');
+      const wanted=namedJobs(declared,directory);
+      for(const [,roles] of matches(refused)){
+        for(const name of roles)if(!wanted.has(name))excluded.add(name);
+      }
+      for(const name of namedJobs(refused,directory))excluded.add(name);
+    }
+    if(s.reject?.length){
+      for(const j of directory)if(names(j).some(x=>excluded.has(x)))excluded.add(j.name);
+    }
+    return {positive:positive.join('，'),negative:refused,excluded};
+  }
+  function signals(s,directory){
     const dislike=active(s.dislike,labels),like=active(s.like,labels).filter(k=>!dislike.includes(k));
     const feedback=(Array.isArray(s.trials)?s.trials:[]).filter(t=>t&&Object.hasOwn(trialSignal,t.feeling)).map(t=>{
       const roles=strings(t.roles);
       return {...t,roles:roles.length?roles:samples[Number(/^T(\d\d)$/.exec(t.id)?.[1])-1]??[]};
     });
-    const positive=[],negative=[];
-    [s.background,s.skills,s.goal,s.notes].forEach(t=>{
-      for(const phrase of clean(t).toLowerCase().split(/，|但(?:是)?|不过|转向|想改做|只想/)){
-        const p=phrase.search(/不喜欢|不想|讨厌|不考虑|拒绝|排斥|不愿|不做|不再|避开|不感兴趣|不希望|不适合/);
-        if(p<0)positive.push(phrase);
-        else if(/不感兴趣|不适合/.test(phrase))negative.push(phrase);
-        else {positive.push(phrase.slice(0,p));negative.push(phrase.slice(p));}
-      }
-    });
-    const marked=(a,text)=>a.find(v=>v.length>=2&&text.includes(v.toLowerCase()));
-    const matches=text=>cues.map(([keys,roles])=>[marked(keys,text),roles]).filter(([k])=>k);
-    return {like,dislike,feedback,positive:positive.join('，'),negative:negative.join('，'),marked,
-      wants:matches(positive.join('，')),avoids:matches(negative.join('，')),reject:new Set(strings(s.reject)),
+    const {positive,negative,excluded}=preferences(s,directory);
+    return {like,dislike,feedback,positive,negative,excluded,
+      wants:matches(positive),reject:new Set(strings(s.reject)),goal:clean(s.goal).toLowerCase(),
       priorities:active(s.priority,Object.keys(values))};
   }
   function assess(j,s,info){
-    const {like,dislike,feedback,positive,negative,marked,wants,avoids,reject}=info;
-    if(names(j).some(x=>reject.has(x))||marked(names(j),negative))return;
+    const {like,dislike,feedback,positive,negative,wants,excluded,reject}=info;
+    const focus=names(j).includes(s.focus);
+    if(excluded.has(j.name)&&(!focus||names(j).some(x=>reject.has(x))||marked(jobTerms(j),negative)))return;
     const direct=labels.filter(k=>core[k].has(j.name));
     const related=labels.filter(k=>!direct.includes(k)&&activities[k][1].test([j.name,j.work,j.skills].join(' ')));
     const tags=direct.concat(related);
     const wanted=tags.filter(k=>like.includes(k)),concern=tags.filter(k=>dislike.includes(k));
-    const self=scoreSet(s,j),focus=names(j).includes(s.focus);
-    const termsForJob=names(j).flatMap(x=>{
-      const stem=x.replace(/(?:师|专员|员)$/,'');
-      return stem.length>=4&&stem!==x?[x,stem]:[x];
-    });
+    const self=scoreSet(s,j);
+    const termsForJob=jobTerms(j);
     const a=marked(termsForJob,positive);
-    const target=marked(termsForJob,clean(s.goal).toLowerCase());
-    if(target&&negative.includes(target))return;
+    const target=marked(termsForJob,info.goal);
     const terms=wants.filter(([,r])=>r.has(j.name)).map(([term])=>term);
     const b=terms[0];
     const c=marked(words(j.skills),positive);
@@ -144,7 +226,7 @@ const Finder = (() => {
     const warn=[];
     if(concern.length){rank-=concern.reduce((n,k)=>n+(direct.includes(k)?14:6),0);warn.push('包含你想少做的「'+concern.join('、')+'」');}
     if(avoided){rank+=trialSignal[avoided.feeling];warn.push('类似体验中你选了「'+avoided.feeling+'」');}
-    if(avoids.some(([,r])=>r.has(j.name))){rank-=15;warn.push('与你提到的排斥方向有交集');}
+    if(excluded.has(j.name))warn.push('与你提到的排斥方向有交集');
     if(!focus&&(warn.length&&rank<=0||avoided?.feeling==='不想再做'&&!preferred||self[0]!==null&&self[0]<=25))return;
     const reason=evidence.length?evidence.slice(0,2).join('，')+'。':'跨领域对照体验，看看这件事是否吸引你。';
     const first=direct.some(k=>like.includes(k));
@@ -171,7 +253,7 @@ const Finder = (() => {
     return selected;
   }
   function pick(s,directory){
-    return choose(s,directory,signals(s)).map(x=>x.job);
+    return choose(s,directory,signals(s,directory)).map(x=>x.job);
   }
   function jobCard(row,info){
     const {job:j,warn,self,estimate,evidence}=row;
@@ -182,7 +264,7 @@ const Finder = (() => {
       clues.push(estimate===75?'兴趣暂估 75，选中了该岗位的主要活动。可用自己对岗位的评价替换。':'兴趣暂估 50，只有部分活动重合，或存在不想做的部分。');
     }
     if(self.some(x=>x!=null))clues.push('岗位自评包含'+self.map((x,i)=>x===null?'':['兴趣','工作方式','价值观'][i]).filter(Boolean).join('、')+'。');
-    const near=words(j.adjacent).filter(x=>!info.reject.has(x)&&!info.negative.includes(x));
+    const near=words(j.adjacent).filter(x=>!info.excluded.has(x));
     const art=/维修|机械|设备|装配/.test(j.name)?3:['动手制作','自然观察'].includes(j.activities[0])?2:j.activities[0]==='研究技术'?3:
       ['分析规律','细致核对'].includes(j.activities[0])?0:1;
     return {name:j.name,art,gate:'unknown',trust:'初步',scores,why:j.reason+'主要工作是'+j.work+'。',
@@ -198,7 +280,7 @@ const Finder = (() => {
       ]};
   }
   function report(s,directory){
-    const info=signals(s),rows=choose(s,directory,info);
+    const info=signals(s,directory),rows=choose(s,directory,info);
     const {like,dislike,priorities,feedback}=info;
     const grounded=rows.filter(r=>r.rank>0&&r.evidence.length);
     const lead=grounded[0]?.job;
@@ -221,6 +303,6 @@ const Finder = (() => {
     if(Number.isFinite(hours)&&hours>=.5&&hours<=112)p.hours=hours;
     return C.validate(p);
   }
-  return {pick,report};
+  return {pick,report,redact,preferences};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=Finder;

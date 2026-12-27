@@ -31,25 +31,50 @@ const codexArgs=['--no-daemon','-a','never','exec','--ephemeral','--ignore-user-
   '--skip-git-repo-check','--sandbox','read-only','--web-search','disabled','--no-read-memories',
   '--no-subagents','--effort','low','--color','never','-c','mcp_servers={}','-c','project_doc_max_bytes=0',
   ...disabled.flatMap(flag=>['--disable',flag]),'--json','-'];
-async function codexReply(message,signal){
+const minimalCodexArgs=['-a','never','exec','--ephemeral','--skip-git-repo-check','--sandbox','read-only',
+  '-c','mcp_servers={}','--json','-'];
+const codexMissing=()=>new PublicError(503,'未找到可用的 Codex CLI，请安装并登录 Codex，或配置兼容服务、改用离线探索。');
+const codexLogin=()=>new PublicError(401,'Codex 尚未登录或登录已过期，请先在终端运行 codex login。');
+const codexIncompatible=()=>new PublicError(502,'当前 Codex CLI 版本与启动参数不兼容，请升级 Codex CLI 或改用兼容模型 / 离线模式。');
+const authFailure=/login|auth|unauthorized|\b401\b|not logged in|未登录|登录已过期/i;
+const optionFailure=/unexpected argument|unknown.*(?:option|feature)|invalid.*feature|unrecognized.*(?:option|argument)/i;
+const retryWithMinimal=Symbol('Codex rejected arguments before starting a turn');
+
+async function runCodex(args,input,signal,env,spawnCli){
   if(signal.aborted)throw timeout();
   const cwd=await fs.promises.mkdtemp(path.join(os.tmpdir(),'career-compass-'));
   try{
     if(signal.aborted)throw timeout();
     return await new Promise((resolve,reject)=>{
-      const child=spawn(codexPath(),codexArgs,{cwd,env:codexEnv(process.env),shell:false,
-        windowsHide:true,stdio:['pipe','pipe','ignore']});
-      let buffer='',size=0,answer='',completed=false,failed=false,err;
-      function cancel(error){err=error;child.kill('SIGKILL');}
+      let child;
+      try{
+        child=spawnCli(codexPath(),args,{cwd,env:codexEnv(env),shell:false,
+          windowsHide:true,stdio:['pipe','pipe','pipe']});
+      }catch{return reject(codexMissing())}
+      const checking=args[0]==='login';
+      // Drain the stream, retaining only a bounded prefix for local classification.
+      const diagnostics=Buffer.alloc(16*1024);
+      let retained=0,buffer='',size=0,answer='',started=false,completed=false,failed=false,auth=false,err;
+      child.stderr.on('data',chunk=>{
+        if(retained>=diagnostics.length)return;
+        retained+=Buffer.isBuffer(chunk)?chunk.copy(diagnostics,retained):diagnostics.write(chunk,retained);
+      });
+      function cancel(error){if(err)return;err=error;child.kill('SIGKILL');}
       const abort=()=>cancel(timeout());
       signal.addEventListener('abort',abort,{once:true});
       function line(raw){
         if(!raw.trim()||err)return;
         let event;
         try{event=JSON.parse(raw);}catch{return;}
-        if(event.type==='turn.failed')failed=true;
+        if(!event || typeof event!=='object')return;
+        if(event.type==='turn.failed'||event.type==='error'){
+          auth ||= authFailure.test(event.error?.message||event.message||'');
+          if(event.type==='turn.failed')failed=true;
+        }
+        if(event.type==='turn.started')started=true;
         if(event.type==='turn.completed')completed=true;
         if(event.type==='item.started' || event.type==='item.completed'){
+          started=true;
           const item=event.item||{};
           if(!['agent_message','reasoning','error'].includes(item.type)){
             cancel(new PublicError(502,'已停止非文本操作，请换个说法再试。'));return;
@@ -60,21 +85,48 @@ async function codexReply(message,signal){
       child.stdout.setEncoding('utf8');
       child.stdout.on('data',chunk=>{
         if((size+=Buffer.byteLength(chunk))>limit){cancel(unavailable());return;}
+        if(checking){buffer=(buffer+chunk).slice(0,16384);return;}
         const lines=(buffer+chunk).split('\n');buffer=lines.pop();lines.forEach(line);
       });
-      child.on('error',()=>{err=new PublicError(503,'无法启动 Codex，请检查安装和登录，或选择兼容模型。');});
+      child.on('error',()=>{err ||= codexMissing();});
       child.on('close',code=>{
         signal.removeEventListener('abort',abort);
-        line(buffer);
+        if(!checking)line(buffer);
         if(err)return reject(err);
-        if(code!==0||failed||!completed)return reject(new PublicError(502,'Codex 未完成响应，请检查网络、登录、版本及使用额度。'));
+        const stderr=diagnostics.toString('utf8',0,retained);
+        if(checking){
+          if(code!==0||/not (?:logged|signed) in|not authenticated|logged out|login required|unauthorized|未登录|登录已过期/i.test(stderr+'\n'+buffer))return reject(codexLogin());
+          return resolve('Codex CLI 已连接，登录有效。未提交经历，也未调用生成。');
+        }
+        if(code!==0||failed||!completed){
+          if(auth||authFailure.test(stderr))return reject(codexLogin());
+          // Never replay a started turn, an interrupted request or a network error.
+          if(!started&&!completed&&!failed&&code!==null){
+            if(args===minimalCodexArgs)return reject(codexIncompatible());
+            if(optionFailure.test(stderr))return resolve(retryWithMinimal);
+          }
+          return reject(new PublicError(502,'Codex 未完成响应，请检查网络与使用额度。'));
+        }
         if(typeof answer!=='string'||!answer.trim())return reject(unavailable());
         resolve(answer.trim());
       });
       child.stdin.on('error',()=>{});
-      child.stdin.end(instruction+'\n'+message);
+      child.stdin.end(input);
     });
   }finally{await fs.promises.rm(cwd,{recursive:true,force:true});}
+}
+
+function makeCodex(env=process.env,spawnCli=spawn){
+  return {
+    provider:'Codex',
+    check:(signal=AbortSignal.timeout(10000))=>runCodex(['login','status'],'',signal,env,spawnCli),
+    async reply(message,signal){
+      const input=instruction+'\n'+message;
+      const result=await runCodex(codexArgs,input,signal,env,spawnCli);
+      if(result!==retryWithMinimal)return result;
+      return runCodex(minimalCodexArgs,input,signal,env,spawnCli);
+    }
+  };
 }
 
 async function compatibleReply(message,signal,endpoint,model,key){
@@ -107,10 +159,10 @@ async function compatibleReply(message,signal,endpoint,model,key){
 function modelFromEnv(env=process.env){
   const provider=env.COMPASS_PROVIDER?.trim().toLowerCase();
   if(provider==='doubao')return require('./doubao.js').makeDoubao(env);
-  if(provider==='codex')return {provider:'Codex',reply:codexReply};
+  if(provider==='codex')return makeCodex(env);
   if(provider)throw new PublicError(400,'请指定 codex 或 doubao，使用兼容服务时请留空。');
   const base=env.COMPASS_BASE_URL,model=env.COMPASS_MODEL?.trim(),key=env.COMPASS_API_KEY;
-  if(!base&&!model&&!key)return {provider:'Codex',reply:codexReply};
+  if(!base&&!model&&!key)return makeCodex(env);
   if(!base||!model||model.length>160||/[<>"'\x00-\x1f]/.test(model))throw new PublicError(400,'兼容模式需要 COMPASS_BASE_URL 和 COMPASS_MODEL。');
   let endpoint;
   try{endpoint=new URL(base);}catch{throw new PublicError(400,'COMPASS_BASE_URL 地址无效。');}
@@ -121,6 +173,11 @@ function modelFromEnv(env=process.env){
   }
   endpoint.pathname=endpoint.pathname.replace(/\/+$/,'');
   if(!endpoint.pathname.endsWith('/chat/completions'))endpoint.pathname=endpoint.pathname.replace(/\/+$/,'')+'/chat/completions';
-  return {provider:'自定义模型 · '+model,reply:(message,signal)=>compatibleReply(message,signal,endpoint,model,key)};
+  return {provider:'自定义模型 · '+model,
+    async check(signal){
+      if(signal?.aborted)throw timeout();
+      return '本机服务已连接（已配置 '+model+'），首次提问时将向指定兼容端点发起请求。';
+    },
+    reply:(message,signal)=>compatibleReply(message,signal,endpoint,model,key)};
 }
-module.exports={modelFromEnv,PublicError,timeout};
+module.exports={modelFromEnv,makeCodex,PublicError,timeout};

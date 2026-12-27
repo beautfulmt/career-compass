@@ -1,6 +1,7 @@
 'use strict';
 // The page asks about enjoyment before using review(). No aptitude score is assigned here.
 const Practice = (() => {
+  const matcher=typeof module!=='undefined'&&module.exports?require('./match.js'):Finder;
   const opening={
     T02:'搭配之前，你先问哪一件事？',T06:'九成填表人赞同。下一步你会查什么？',
     T10:'作决定前，你会先查哪一项？',T11:'选定供应商之前，先核对哪件事？',
@@ -19,24 +20,6 @@ const Practice = (() => {
     T27:'乙临时要多交接 20 分钟。你打算怎么应对？',T29:'一半人已出发，另一半还在家。你怎么改安排？',
     T40:'客户新增动画且不加预算。你打算怎么协商？',T46:'展馆 11 点才开门。你先怎样调整路线？'
   };
-  const extra = [
-    {id:'T49',task:'找回举手的学生',skills:'发现需求、改善体验、教学互动、产品设计、直播课',
-      prompt:'直播课上，老师问「都懂了吗？」屏幕很安静。下课后，十几个学生却在问同一步。你有十分钟，想亲自做哪件事？',
-      hidden:'学生担心公开提问被同学看到。老师讲解时要盯着板书，也顾不上看聊天框。',
-      twist:'下节课只有一次试用机会，最多占用 30 秒，不能加人。你会先试哪种改变？',
-      observe:'分开看学生是否敢说、老师是否收到、后续是否听懂。',
-      transfer:'下节课用什么信号判断学生真的跟上了？也想想那些仍然不愿发言的人。'},
-    {id:'T50',task:'做一期能跟上的演示',skills:'表达创作、内容策划、教学设计、AI 辅助剪辑、自媒体',
-      prompt:'你用 AI 把一页乱笔记整理成待办清单，准备录成一分钟短片。第一次接触这个工具的人会看到什么开头？',
-      hidden:'试看的三个人都看完了，但两人照着做时，卡在输入第一句话。',
-      twist:'成片只多得出 12 秒。你想把这段时间留给什么？',
-      observe:'比较看完、愿意尝试和独立完成三个目标。',transfer:'换一页新笔记，让另一位新手看完独立做一次。观察他在哪里停下。'},
-    {id:'T51',task:'让小助手少犯一次错',skills:'研究技术、改善体验、AI 产品设计、验证、AI工具',
-      prompt:'你做的答疑助手把两份活动通知混在了一起，告诉用户错误的截止日期。你最想先查哪一块？',
-      hidden:'旧通知写着周五，新通知改成周三。助手引用了旧版。两份都没有标明更新日期。',
-      twist:'今天只能改一处，也来不及清理所有旧通知。你先怎么处理？',
-      observe:'留意证据冲突、用户纠错路径和验证方法。',transfer:'另找一组互相矛盾的公告，检查修改后能否指出不确定性并请人核对。'}
-  ];
   // Each first option corresponds to one related occupation. The follow-up choices
   // have distinct consequences. Consequences are prompts for reflection, not grades.
   const cards = new Map();
@@ -266,50 +249,66 @@ const Practice = (() => {
       second:['提出一个今天就能验证的办法','先确认后果最严重的疏漏','和对方商量先保留哪一步'],
       effects:['你想通过试做了解结果。','你关注最难挽回的后果。','你希望先与对方对齐取舍。'],branches:[]};
   }
-  function specific(r){
-    const roles=[r.name,...r.adjacent.split('、').slice(0,2)];
+  function specific(r,excluded){
+    const roles=[r.name,...r.adjacent.split('、').filter(n=>n&&!excluded.has(n)).slice(0,2)];
     const example=r.trial.split('。')[0].replace(/[？。！]$/,'');
     return {id:'R:'+r.name,task:r.name+'小样',skills:r.skills,roles,
       prompt:example+'。你打算怎样起步？',hidden:'这轮只能用模拟材料。对方想先看到一个例子，再决定是否继续。',
       twist:'只剩十分钟，你最想先做到哪一步？',observe:r.trial,transfer:'用虚构材料尝试交付一小段「'+r.entry+'」，再记录哪些环节愿意重复。'};
   }
   function choose(s={},tasks=[],directory=[],resumeId=''){
-    const trials=Array.isArray(s.trials)?s.trials:[], rejected=strings(s.reject);
+    const trials=Array.isArray(s.trials)?s.trials:[];
     const prior=new Set(trials.map(t=>t.id));
-    const focus=directory.find(x=>x.name===s.focus||x.aliases?.split('、').includes(s.focus));
-    const target=focus?.name||s.focus;
-    const bg=[s.background,s.goal,s.skills,s.notes].join(' ');
+    const requested=typeof s.focus==='string'?s.focus.trim():'';
+    const focus=requested&&directory.find(x=>x.name===requested||x.aliases?.split('、').includes(requested));
+    const target=focus?.name||requested;
+    const {positive:bg,negative,excluded}=matcher.preferences(s,directory);
+    // An explicit practice choice can revisit a direction without changing the recommendations.
+    if(target)excluded.delete(target);
     const liked=strings(s.like),avoided=strings(s.dislike);
-    const pool=[...tasks.filter(t=>cards.has(t.id)&&!extra.some(x=>x.id===t.id)),...extra];
+    const pool=tasks.filter(t=>cards.has(t.id));
+    const available=c=>c.roles.filter(role=>!excluded.has(role));
+    function taskWithRoles(t,roles){
+      if(roles.includes(target))roles.unshift(...roles.splice(roles.indexOf(target),1));
+      return {...t,roles};
+    }
     const stored=pool.find(t=>t.id===resumeId);
-    if(stored)return {...stored,roles:cards.get(stored.id).roles.filter(r=>!rejected.includes(r))};
-    if(focus&&resumeId==='R:'+focus.name)return specific(focus);
+    if(stored){
+      const roles=available(cards.get(stored.id));
+      if(roles.length)return taskWithRoles(stored,roles);
+    }
+    if(typeof resumeId==='string'&&resumeId.startsWith('R:')){
+      const saved=directory.find(x=>'R:'+x.name===resumeId&&!excluded.has(x.name));
+      if(saved)return specific(saved,excluded);
+    }
     const count=a=>trials.filter(x=>cards.get(x.id)?.activities.includes(a)).length;
-    const candidates=pool.map(t=>{
+    const candidates=[];
+    for(const t of pool){
+      if(prior.has(t.id))continue;
       const c=cards.get(t.id), [main]=c.activities;
-      const match=c.roles.indexOf(target);
+      const roles=available(c);
+      if(!roles.length)continue;
+      const match=roles.indexOf(target);
+      const terms=String(t.skills||'').toLowerCase().split(/[、，,]/).map(x=>x.trim()).filter(x=>x.length>=2);
+      const named=roles.some(role=>bg.includes(role.toLowerCase()));
+      // Shared tasks can still serve a requested job. Never reveal the declined alternatives.
+      if(match<0&&!named&&(roles.length<c.roles.length||terms.some(word=>negative.includes(word))))continue;
       const positive=c.activities.reduce((v,a)=>v+(liked.includes(a)?(main===a?11:5):0)/(1+count(a)),0);
       const recent=cards.get(trials.at(-1)?.id)?.activities||[];
       let rank=match>=0?100:0;
       rank+=positive-(avoided.includes(main)?16:0)-(recent.includes(main)?9:0)-count(main)*2;
       // Use the same contextual weight for every occupation.
-      const terms=String(t.skills||'').split(/[、，,]/).filter(x=>x.length>=2);
-      if(terms.some(word=>bg.toLowerCase().includes(word.toLowerCase())))rank+=5;
-
-      if(c.roles.some(role=>bg.includes(role)))rank+=4;
-      if(c.roles.every(role=>rejected.includes(role)))rank-=50;
-      return {t,c,rank,match};
-    }).filter(x=>!prior.has(x.t.id)&&x.c.roles.some(role=>!rejected.includes(role)));
-    if(focus&&!candidates.some(x=>x.match>=0)&&!prior.has('R:'+focus.name))return specific(focus);
+      if(terms.some(word=>bg.includes(word)))rank+=5;
+      if(named)rank+=4;
+      candidates.push({t,roles,rank,match});
+    }
+    if(focus&&!candidates.some(x=>x.match>=0)&&!prior.has('R:'+focus.name))return specific(focus,excluded);
     const winner=candidates.sort((a,b)=>b.rank-a.rank)[0];
     if(!winner){
-      const r=directory.find(x=>!rejected.includes(x.name)&&!prior.has('R:'+x.name));
-      return r?specific(r):null;
+      const r=directory.find(x=>!excluded.has(x.name)&&!prior.has('R:'+x.name));
+      return r?specific(r,excluded):null;
     }
-    const {t,c}=winner;
-    const roles=c.roles.filter(role=>!rejected.includes(role));
-    if(roles.includes(target))roles.unshift(...roles.splice(roles.indexOf(target),1));
-    return {...t,roles};
+    return taskWithRoles(winner.t,winner.roles);
   }
   function round(t,step=0,firstChoice=''){
     const c=lookup(t);

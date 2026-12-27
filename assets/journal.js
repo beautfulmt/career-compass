@@ -10,7 +10,7 @@ const list=a=>`<ul>${(a||[]).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`;
 const more=(title,a)=>a?.length?`<details><summary>${title}</summary>${list(a)}</details>`:'';
 const button=(label,data='',active=false)=>`<button ${data} aria-pressed="${active}">${esc(label)}</button>`;
 const getText=el=>el.value.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
-let p, w, tab=3, kind='首年', done;
+let p, w, dragBase=null, tab=3, kind='首年', done;
 const panel=$('panel');
 function show(title,html){
   $('subject').textContent=title;
@@ -151,7 +151,9 @@ function card(j,i){
    ${nearby?`<p class="spacer sub">相邻方向</p><div class="tools">${nearby}</div>`:''}</details></article>`;
 }
 function reorder(idx,v){
-  const basis=w.map((x,i)=>i===idx?0:x),s=basis.reduce((a,b)=>a+b,0);
+  // Keep the same proportions throughout consecutive inputs, even across 100%.
+  if(dragBase?.index!==idx)dragBase={index:idx,weights:w.slice()};
+  const basis=dragBase.weights.map((x,i)=>i===idx?0:x),s=basis.reduce((a,b)=>a+b,0);
   const shares=basis.map((x,i)=>i===idx?v:(100-v)*(s?x/s:1/3));
   w=shares.map(Math.floor);
   const order=[0,1,2,3].filter(i=>i!==idx).sort((a,b)=>(shares[b]%1)-(shares[a]%1));
@@ -201,7 +203,7 @@ function income(){
     <details><summary>查看现金流假设</summary>${list(m.flow.map(([n,v])=>`连续 ${n} 个月，每月净额 ${yuan(v)}`))}</details></article>`).join('')||'<p>尚未建立这一类收入情景。</p>';
 }
 function render(next){
-  p=next;tab=3;kind='首年';
+  p=next;dragBase=null;tab=3;kind='首年';
   $('save').hidden=$('nav').hidden=!p;
   if(!p){
     $('lead').innerHTML='<div class="kicker">职业探索手册　/　离线版</div><h1>从上次的发现<br>继续出发</h1><p>把访谈生成的档案放进来，就能查看职业比较、练习计划和收入情景。</p><button class="primary" id="start">选择文件或粘贴 JSON</button>';
@@ -240,8 +242,8 @@ function render(next){
     <div class="tools spacer"><button id="resume" class="primary">准备下次复盘</button><button id="print">打印手册</button></div></section>`;
   $('go').onclick=()=>$('rank').scrollIntoView();
   $('next').onclick=()=>$('review').scrollIntoView();
-  $('preset').onchange=e=>{w=C.stages[e.target.value].slice();tab=3;update()};
-  $('reset').onclick=()=>{w=(p.weights??C.stages[p.stage]).slice();tab=3;update()};
+  $('preset').onchange=e=>{dragBase=null;w=C.stages[e.target.value].slice();tab=3;update()};
+  $('reset').onclick=()=>{dragBase=null;w=(p.weights??C.stages[p.stage]).slice();tab=3;update()};
   C.axes.forEach((x,i)=>$('w'+i).oninput=e=>{tab=3;reorder(i,+e.target.value)});
   if(window.journey&&!C.ranks(p,w).boards[3].length&&C.ranks(p,w).boards[0].length)tab=0;
   update();

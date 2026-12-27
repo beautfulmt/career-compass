@@ -18,8 +18,8 @@ function compile(p){
     DIRECTORY:JSON.stringify(directory).replace(/</g,'\\u003c'),
     ENGINE:read(path.join(__dirname,'engine.js')), UI:read(path.join(assets,'journal.js')),
     STATE:JSON.stringify(p).replace(/</g,'\\u003c'),
-    HERO:fs.readFileSync(path.join(assets,'paths.png')).toString('base64'),
-    WORK:fs.readFileSync(path.join(assets,'work.png')).toString('base64')
+    HERO:fs.readFileSync(path.join(assets,'paths.webp')).toString('base64'),
+    WORK:fs.readFileSync(path.join(assets,'work.webp')).toString('base64')
   };
   return template().replace(/@@(ENGINE|UI|STATE|HERO|WORK|DIRECTORY|INDEX)@@/g,(_,key)=>subs[key]);
 }
@@ -39,6 +39,14 @@ function search(db,terms,n) {
   }).filter(x=>x.points||!terms.length).sort((a,b)=>b.points-a.points);
   return [header,...hits.slice(0,n).map(x=>x.s)].join('\n');
 }
+function writeHtml(file,html){
+  try{
+    fs.writeFileSync(file,html,{flag:'wx',mode:0o600});
+  }catch(e){
+    if(e.code==='EEXIST')throw Error('目标文件已存在，为防覆盖未写入，请换一个新文件名：'+file);
+    throw e;
+  }
+}
 function main([cmd,input,...rest]){
   if(cmd==='find'){
     const lim=rest.find(x=>x.startsWith('--limit='));
@@ -55,10 +63,10 @@ function main([cmd,input,...rest]){
     const p=cmd==='render'?load(input):null;
     const out=cmd==='render'?rest[0]:input;
     if(!out||!out.endsWith('.html'))throw Error('指定新文件名，以 .html 结尾');
-    fs.writeFileSync(out,compile(p),{flag:'wx',mode:0o600});
+    writeHtml(out,compile(p));
     console.log(path.resolve(out));return;
   }
   throw Error('node scripts/compass.js find profiles|tasks|occupations [关键词 ...] [--limit=10] 或 score 档案.json 或 render 档案.json 报告.html 或 blank 导入器.html');
 }
 if(require.main===module)try{main(process.argv.slice(2))}catch(e){console.error(e.message);process.exitCode=1}
-module.exports={load,compile,search};
+module.exports={load,compile,search,writeHtml};

@@ -187,18 +187,22 @@ function plans(){
        <p>${esc(s.do)}</p><small>验收　${esc(s.pass)}</small></div>`).join('')}</div></article>`;
   }).join('')||'<p class="note">现有路线都超出筛选条件。请放宽一项或带回对话重做规划。</p>';
 }
-function spark(seq){
-  const hi=Math.max(1,...seq),lo=Math.min(0,...seq);
-  const y=v=>35-32*(v-lo)/(hi-lo);
-  const points=seq.map((x,i)=>`${i*176/Math.max(1,seq.length-1)+2},${y(x)}`).join(' ');
-  return `<svg class="spark" viewBox="0 0 180 38" role="img" aria-label="路线内累计净额走势，按本路线范围缩放"><path d="M0 ${y(0)}h180" stroke="#9eb6a3"/><polyline points="${points}" fill="none" stroke="#17644e" stroke-width="2.2"/></svg>`;
+function spark(seq,lo,hi,monthsLimit){
+  const range=Math.max(1,hi-lo);
+  const y=v=>35-32*(v-lo)/range;
+  const x=i=>2+i*176/(monthsLimit-1);
+  const points=seq.map((v,i)=>`${x(i)},${y(v)}`).join(' ');
+  const end=seq.length<monthsLimit?`<circle cx="${x(seq.length-1)}" cy="${y(seq.at(-1))}" r="2" fill="#17644e"/>`:'';
+  return `<svg class="spark" viewBox="0 0 180 38" role="img" aria-label="累计净额走势，共 ${monthsLimit} 个月，数据截至第 ${seq.length} 个月"><path d="M0 ${y(0)}h180" stroke="#9eb6a3"/><polyline points="${points}" fill="none" stroke="#17644e" stroke-width="2.2"/>${end}</svg>`;
 }
 function income(){
-  const side=kind==='副业与经营',key=kind==='三年'?'three':'year';
+  const side=kind==='副业与经营',key=kind==='三年'?'three':'year',monthsLimit=key==='year'?12:36;
   const all=(p.money??[]).filter(x=>!side||x.kind!=='主业').map(m=>C.schedule(p,m,Number($('weekly')?.value)||p.hours)).map(m=>({...m,...C.cash(m,p.baseline)})).sort((a,b)=>(b[key]??-Infinity)-(a[key]??-Infinity));
+  const vals=all.flatMap(m=>m.series.slice(0,monthsLimit));
+  const lo=Math.min(0,...vals),hi=Math.max(1,...vals);
   $('mtabs').innerHTML=['首年','三年','副业与经营'].map(x=>button(x,`data-kind="${x}"`,x===kind)).join('');
   $('earnings').innerHTML=all.map(m=>`<article class="money"><div class="row"><strong>${esc(m.name)}</strong><span class="amount">${yuan(m[key])}</span></div>
-    <div class="row"><small>${esc(m.kind)} · ${key==='year'?'首年':'三年'}累计净额</small>${spark(m.series.slice(0,key==='year'?12:36))}</div>
+    <div class="row"><small>${esc(m.kind)} · ${key==='year'?'首年':'三年'}累计净额${m.series.length<monthsLimit?'（已填 '+m.series.length+' 个月）':''}</small>${spark(m.series.slice(0,monthsLimit),lo,hi,monthsLimit)}</div>
     <p>${m.months?'按「'+esc(p.routes[m.route].name)+'」的工期上限预留 '+m.months+' 个月。':''}${esc(m.basis)}</p><small>一次性支出 ${yuan(m.cost)} · 全期最低月 ${yuan(m.low)}${p.baseline==null?'':` · 较现状最多落后 ${yuan(m.behind)} · ${m.behind===0?'始终不低于现状':m.recovery==null?'期内未追平':'第 '+m.recovery+' 个月起追平'}`}</small>
     <details><summary>查看现金流假设</summary>${list(m.flow.map(([n,v])=>`连续 ${n} 个月，每月净额 ${yuan(v)}`))}</details></article>`).join('')||'<p>尚未建立这一类收入情景。</p>';
 }
@@ -235,7 +239,7 @@ function render(next){
     <div id="paths"></div><p class="sub">按各阶段练习工时及额外等待估算，不保证入职时间。${p.hours?'':'未提供工时，暂用每周 8 小时试算。'}仅关联路线的收入情景会随工时调整。</p>`:'<p>尚未确定路线。可先验证最影响选择的一项能力。</p>'}</section>
     <section id="cash">${heading(4,'换条路，收入会怎样')}
     ${earning.length?`<details><summary>增收潜力初筛</summary>${list(earning.map(x=>x.name+'　'+fmt(x.value)))}<small>综合收入、增长、交付能力、需求、稳定性、进入容易度。仅作初筛。</small></details>`:''}
-    ${p.money?.length?`<div class="tabs spacer" id="mtabs"></div><div id="earnings"></div><p class="sub">按同口径累计净额比较，副业含保留的主业。折线各自缩放，仅看走势。缺少的月份不外推。${p.baseline!=null?'现状每月 '+yuan(p.baseline)+'。':''}情景推演不保证实际收入。</p>`:'<p>缺少同地区、同职级的收入依据，暂不推算现金流。</p>'}</section>
+    ${p.money?.length?`<div class="tabs spacer" id="mtabs"></div><div id="earnings"></div><p class="sub">按同口径累计净额比较，副业含保留的主业。折线按当前视图统一比例尺缩放，便于横向比较高低与回落。缺少的月份不外推。${p.baseline!=null?'现状每月 '+yuan(p.baseline)+'。':''}情景推演不保证实际收入。</p>`:'<p>缺少同地区、同职级的收入依据，暂不推算现金流。</p>'}</section>
     <section id="review">${heading(5,'从这周开始')}
     ${(p.actions??[]).map((a,i)=>`<label class="tick"><input type="checkbox" data-done="${i}" ${done.has(a)?'checked':''}><span>${esc(a)}</span></label>`).join('')||'<p>先指出一个你想验证的判断。</p>'}
     ${more('历史变化',p.history)}${more('依据和假设',p.sources)}

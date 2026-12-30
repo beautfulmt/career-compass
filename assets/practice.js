@@ -290,15 +290,15 @@ const Practice = (() => {
       if(!roles.length)continue;
       const match=roles.indexOf(target);
       const terms=String(t.skills||'').toLowerCase().split(/[、，,]/).map(x=>x.trim()).filter(x=>x.length>=2);
-      const named=roles.some(role=>bg.includes(role.toLowerCase()));
+      const named=roles.some(role=>matcher.hasTerm(bg,role));
       // Shared tasks can still serve a requested job. Never reveal the declined alternatives.
-      if(match<0&&!named&&(roles.length<c.roles.length||terms.some(word=>negative.includes(word))))continue;
+      if(match<0&&!named&&(roles.length<c.roles.length||terms.some(word=>matcher.hasTerm(negative,word))))continue;
       const positive=c.activities.reduce((v,a)=>v+(liked.includes(a)?(main===a?11:5):0)/(1+count(a)),0);
       const recent=cards.get(trials.at(-1)?.id)?.activities||[];
       let rank=match>=0?100:0;
       rank+=positive-(avoided.includes(main)?16:0)-(recent.includes(main)?9:0)-count(main)*2;
       // Use the same contextual weight for every occupation.
-      if(terms.some(word=>bg.includes(word)))rank+=5;
+      if(terms.some(word=>matcher.hasTerm(bg,word)))rank+=5;
       if(named)rank+=4;
       candidates.push({t,roles,rank,match});
     }

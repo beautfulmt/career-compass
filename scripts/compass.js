@@ -52,7 +52,8 @@ function main([cmd,input,...rest]){
     const lim=rest.find(x=>x.startsWith('--limit='));
     const n=lim?Number(lim.slice(8)):10;
     if(!Number.isInteger(n)||n<1||n>2000)throw Error('limit 应为 1 至 2000');
-    return console.log(search(input,rest.filter(x=>x!==lim).map(x=>x.toLowerCase()),n));
+    const words=rest.filter(x=>x!==lim).flatMap(x=>x.toLowerCase().split(/[、，,\s]+/)).filter(Boolean);
+    return console.log(search(input,words,n));
   }
   if(cmd==='score'){
     const p=load(input), a=C.ranks(p);

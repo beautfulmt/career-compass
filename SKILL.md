@@ -14,7 +14,7 @@ description: 中文职业规划与转行咨询。适合“不知道适合什么�
 1. 用户指定豆包或处于豆包工作环境时，先用 `doubao auth status --verify` 确认登录，再后台启动 `node scripts/serve.js --provider doubao`。未登录就走离线方案，不静默换用 Codex。
 2. 同时配置了 `COMPASS_BASE_URL`、`COMPASS_MODEL` 时，使用兼容服务，后台启动 `node scripts/serve.js`。不输出密钥。仅配置一项时先说明缺项，不换用其他服务。
 3. 其余情况（包括 Codex、Claude Code、Antigravity）先检查 `codex login status`。确认已登录且用户可接受使用 Codex 后才后台启动 `node scripts/serve.js --provider codex`。不要假定其他宿主自带 Codex 登录或自动继承原模型。
-4. 服务必须以后台守护进程运行，避免占住当前对话。启动后用 `curl -fsS http://127.0.0.1:<port>/api/identity` 探活，核实 app 为 career-compass，kind 与所选提供方一致才给链接。
+4. 服务必须以后台守护进程运行，避免占住当前对话。按[互动页说明](references/interactive.md)探活 `/api/identity`，核实应用、端口和提供方。新启动的服务需确认是本次进程，专用服务返回 `reusable: false` 属正常情况。只有复用旧服务时才要求本次请求和旧服务都允许复用。确认后再给链接。
 5. 缺少可用登录、不能常驻、探活失败或本机不可达时，用 `node scripts/explore.js "<用户目录>/职业漫游.html"` 生成离线页，交付文件，由当前对话 AI 继续访谈和复盘。没有 Node 时直接在对话中进行。不要自动发送个人资料。
 
 ## 首次使用和续聊

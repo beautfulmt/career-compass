@@ -14,16 +14,40 @@
 
 ## 后台启动与探活
 
-使用宿主提供的后台进程功能。若用 macOS 或 Linux 终端，可按下例在登录检查通过后启动后台守护进程。替换成表格所列的命令和端口，不要在聊天工具内前台阻塞。端口占用时先确认归属，无法确认则改用空闲端口，勿终止别人的服务。
+使用宿主提供的后台进程功能。先按上表确定提供方，再用同一组启动参数运行 `node scripts/serve.js --launch-info`，依次读取提供方、端口和启动方式。只在请求为 `reuse` 且旧服务返回 `reusable: true` 时复用。专用请求应选择空闲端口。
+
+新启动的服务必须核对本次进程、应用和提供方。专用服务正常返回 `reusable: false`，本次启动可用。macOS 或 Linux 可以在登录检查通过后运行以下命令。最后一行按上表选择参数，例如豆包用 `launch_career_compass --provider doubao`，兼容服务用 `launch_career_compass`。
 
 ```sh
-port=4178
-nohup node scripts/serve.js --provider codex --port "$port" </dev/null >/dev/null 2>&1 &
-service_pid=$!
-curl -fsS --retry 4 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/api/identity"
+launch_career_compass() (
+  set -eu
+  config=$(node scripts/serve.js --launch-info "$@")
+  read -r kind port policy <<EOF
+$config
+EOF
+  url="http://127.0.0.1:$port"
+  probe() {
+    curl --noproxy '*' --max-time 2 -fsS -H 'X-Compass-Launch: check' "$@" "$url/api/identity"
+  }
+  if identity=$(probe 2>/dev/null); then
+    [ "$policy" = reuse ] || exit 1
+    check=reusable
+  else
+    nohup node scripts/serve.js "$@" </dev/null >/dev/null 2>&1 &
+    service_pid=$!
+    identity=$(probe --retry 4 --retry-connrefused --retry-delay 1 -H "X-Compass-Process: $service_pid")
+    check=sameProcess
+  fi
+  printf '%s' "$identity" | node -e '
+    const data=JSON.parse(require("node:fs").readFileSync(0,"utf8"));
+    if(data.app!=="career-compass"||data.kind!==process.argv[1]||data[process.argv[2]]!==true)process.exit(1);
+  ' "$kind" "$check"
+  printf '%s/\n' "$url"
+)
+launch_career_compass --provider codex
 ```
 
-以 `curl -fsS http://127.0.0.1:<port>/api/identity` 核实返回的 `app` 为 `career-compass`，且 `kind` 与表格一致，再提供对应的本机链接。此步骤只能确认服务身份。保持服务运行至使用结束，停止时仅终止本次启动且已核实身份的进程。双击 macOS 启动脚本时终端需保持打开，可按 Ctrl+C 退出。默认用系统浏览器，设置 `COMPASS_BROWSER_APP` 为已安装的应用名或 .app 路径可以指定浏览器。
+成功时只交付命令输出的本机链接。若端口被占用或归属不明，换空闲端口后用 `--port` 明确指定。若宿主不能传入进程编号，通过宿主进程管理功能核实本次进程持有该端口，再检查应用和提供方。无法确认时不要提供链接。探活只确认服务身份，不代表已完成模型生成。保持服务运行至使用结束，仅停止自己启动且已核实的进程。双击 macOS 启动器时请保持终端打开，可按 Ctrl+C 退出。默认用系统浏览器，设置 `COMPASS_BROWSER_APP` 可指定已安装的应用名或 .app 路径。
 
 ## 离线回退
 
@@ -59,9 +83,9 @@ node scripts/serve.js --provider doubao
 
 ## 交互边界
 
-浏览器默认不保存到本地存储，关闭前提示保存旅程。顾问仅在用户点击发送时接收当前摘要与问题。模型输出按纯文本展示，报告建议先预览，确认后写入。保存旅程时会保留已采纳的建议，调整工时和收入假设仍可查看。修改职业偏好或完成新体验后需要重新分析。页面无法访问实时报价和招聘信息，收入仅按用户给出的同口径假设测算。用户需要事实核验时在有联网能力的技能环境中查证。允许自评，不让粗略兴趣筛选冒充能力结论。无法观察的任务、不确定的资格和空榜单保留待验证。
+草稿仅在当前标签页的 `sessionStorage` 暂存。同一离线文件或同一次服务启动可在刷新后恢复，导入成功会替换当前草稿。点击「重新开始」可清除本次草稿。若浏览器禁止暂存，请手动导出。换档案、重启服务、切换设备或关闭标签页前请先保存旅程。顾问仅在用户点击发送时接收当前摘要与问题。模型输出按纯文本展示，报告建议先预览，确认后写入。保存旅程时会保留已采纳的建议，调整工时和收入假设仍可查看。修改职业偏好或完成新体验后需要重新分析。页面无法访问实时报价和招聘信息，收入仅按用户给出的同口径假设测算。用户需要事实核验时在有联网能力的技能环境中查证。允许自评，不让粗略兴趣筛选冒充能力结论。无法观察的任务、不确定的资格和空榜单保留待验证。
 
 
 ## 断线与恢复
 
-顾问面板点击「检查本机连接」时，Codex 运行登录状态检查，豆包查询可用模型列表，兼容模式仅确认本机配置，首次提问时才请求指定的端点。检查均不请求生成、不提交用户经历。若发送失败，问题草稿在本页保留，可选「查看本地线索」继续或保存旅程，避免直接刷新丢失填写内容。服务重启后，新版页面遇到明确的会话变更时，可自动重连同名 Codex 服务并重试一次。来源不符、模型切换、超时或上游异常不会自动重发。自定义模型变更时先导出进度，再从启动地址打开，载入进度并核对模型。问题文字及顾问聊天原文不随进度导出。
+顾问面板点击「检查本机连接」时，Codex 运行登录状态检查，豆包查询可用模型列表，兼容模式仅确认本机配置，首次提问时才请求指定的端点。检查均不请求生成、不提交用户经历。若发送失败，问题草稿在本页保留，可选「查看本地线索」继续或保存旅程，避免直接刷新丢失填写内容。服务重启后，新版页面遇到明确的会话变更时，只允许普通 Codex 页面自动重连同名可复用服务并重试一次。来源不符、模型切换、超时或上游异常不会自动重发。自定义模型变更时先导出进度，再从启动地址打开，载入进度并核对模型。问题文字及顾问聊天原文不随进度导出。

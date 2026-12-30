@@ -9,12 +9,14 @@ fi
 launch_info=$(node ./scripts/serve.js --launch-info "$@") || exit 1
 read -r expected port reuse_policy <<< "$launch_info"
 url="http://127.0.0.1:$port/"
+service_pid=$$
 matches_provider() {
-  /usr/bin/curl -fsS --noproxy '*' --max-time 2 -H 'X-Compass-Launch: check' "${url}api/identity" 2>/dev/null | node -e '
+  /usr/bin/curl -fsS --noproxy '*' --max-time 2 -H 'X-Compass-Launch: check' -H "X-Compass-Process: $service_pid" "${url}api/identity" 2>/dev/null | node -e '
     try {
       const m=JSON.parse(require("fs").readFileSync(0,"utf8"));
       if(m.app!=="career-compass"||m.kind!==process.argv[1])process.exit(1);
       if(process.argv[2]==="existing"&&m.reusable!==true)process.exit(2);
+      if(process.argv[2]==="started"&&m.sameProcess!==true)process.exit(1);
     } catch {process.exit(1)}
   ' "$expected" "$1"
 }

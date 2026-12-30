@@ -1,21 +1,25 @@
 'use strict';
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {spawn}=require('node:child_process');
-const {PublicError,timeout}=require('./provider.js');
+const {PublicError,normalizeEnv,resolveCli,authFailure,timeout}=require('./provider.js');
 const idOK=id=>typeof id==='string'&&/^[0-9A-Za-z][0-9A-Za-z_-]{4,120}$/.test(id);
 const sessionError=()=>new PublicError(409,'当前豆包会话没有续接成功，未另开会话重发。可重新登录，或清除本页对话后开启新会话。');
-function executable(env){
+function executable(env,platform=process.platform){
   if(env.COMPASS_DOUBAO_BIN){
     if(!path.isAbsolute(env.COMPASS_DOUBAO_BIN))throw new PublicError(400,'豆包启动路径需要绝对路径。');
-    return env.COMPASS_DOUBAO_BIN;
+    return resolveCli(env.COMPASS_DOUBAO_BIN,env,platform);
   }
-  const home=env.HOME||os.homedir();
+  const home=env.HOME||env.USERPROFILE||os.homedir();
   const link=path.join(home,'.local','bin','doubao');
-  if(process.platform==='darwin'){
+  if(platform==='darwin'){
     const native=path.join(home,'Library/Application Support/doubao_cli/app/current/doubao');
-    if(fs.existsSync(native))return native;
+    if(fs.existsSync(native))return {command:native,prefix:[]};
   }
-  return fs.existsSync(link)?link:'doubao';
+  if(platform==='win32'){
+    const local=env.LOCALAPPDATA&&path.join(env.LOCALAPPDATA,'doubao_cli','app','current');
+    return resolveCli('doubao',env,platform,local?[local]:[]);
+  }
+  return {command:fs.existsSync(link)?link:'doubao',prefix:[]};
 }
 function environment(env){
   const keys=['HOME','PATH','TMPDIR','USER','LANG','LOGNAME','USERPROFILE','TEMP','TMP','SystemRoot','APPDATA','LOCALAPPDATA','XDG_DATA_HOME','XDG_RUNTIME_DIR','HTTP_PROXY','HTTPS_PROXY','NO_PROXY','SSL_CERT_FILE','SSL_CERT_DIR'];
@@ -23,11 +27,12 @@ function environment(env){
 }
 async function invoke(bin,argv,input,signal,env){
   if(signal.aborted)throw timeout();
+  const cli=typeof bin==='string'?{command:bin,prefix:[]}:bin;
   const cwd=await fs.promises.mkdtemp(path.join(os.tmpdir(),'career-doubao-'));
   try{
     if(signal.aborted)throw timeout();
     return await new Promise((resolve,reject)=>{
-      const child=spawn(bin,['-C',cwd,...argv],{shell:false,cwd,env,stdio:['pipe','pipe','ignore'],windowsHide:true});
+      const child=spawn(cli.command,[...cli.prefix,'-C',cwd,...argv],{shell:false,cwd,env,stdio:['pipe','pipe','ignore'],windowsHide:true});
       let out='',error,timer;
       function kill(e){
         if(error)return;
@@ -51,7 +56,7 @@ async function invoke(bin,argv,input,signal,env){
         let result;
         try{result=JSON.parse(out.trim())}catch{}
         if(code!==0||!result||result.is_error){
-          if(code===4||/登录|not.authenticated|login.required/i.test(out))return reject(new PublicError(401,'豆包 CLI 尚未登录或授权已失效。请用 doubao login 完成登录后再发送。'));
+          if(code===4||authFailure.test(out)||/登录|not.authenticated|login.required/i.test(out))return reject(new PublicError(401,'豆包 CLI 尚未登录或授权已失效。请用 doubao login 完成登录后再发送。'));
           if(argv.includes('--resume'))return reject(sessionError());
           return reject(new PublicError(502,'豆包没有返回有效结果。请检查 CLI 登录、模型权限和网络，可先查看本地线索。'));
         }
@@ -62,7 +67,8 @@ async function invoke(bin,argv,input,signal,env){
   }finally{await fs.promises.rm(cwd,{recursive:true,force:true})}
 }
 function makeDoubao(env=process.env,run=invoke){
-  const bin=executable(env),childEnv=environment(env),model=env.COMPASS_DOUBAO_MODEL?.trim();
+  env=normalizeEnv(env);
+  const cli=executable(env),bin=cli.prefix.length?cli:cli.command,childEnv=environment(env),model=env.COMPASS_DOUBAO_MODEL?.trim();
   if(model&&!/^[\p{L}\p{N}][\p{L}\p{N} _.\-()]{0,90}$/u.test(model))throw new PublicError(400,'请输入豆包支持的模型名称或 ID。');
   let binding=env.COMPASS_DOUBAO_SESSION;
   if(binding&&!idOK(binding))throw new PublicError(400,'指定的豆包会话编号无效。');

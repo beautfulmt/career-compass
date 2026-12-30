@@ -31,60 +31,98 @@ const Finder = (() => {
   };
   // Context only affects search order. A degree or job title never implies proficiency.
   const cues=[
-    ['产品经理 C端 产品设计 产品策划 产品逻辑','产品经理 交互设计师 人工智能产品经理 用户研究员'],
-    ['ai 人工智能 大模型 智能体 vibecoding','人工智能产品经理 人工智能应用工程师 智能体应用配置员 人工智能训练师'],
+    ['产品经理 C端 产品设计 产品策划 产品逻辑 产品优化','产品经理 交互设计师 人工智能产品经理 用户研究员'],
+    ['ai aigc 人工智能 大模型 智能体 vibecoding','人工智能产品经理 人工智能应用工程师 智能体应用配置员 人工智能训练师'],
     ['数据分析 统计学 excel 表格 sql 分析数据 数据报表','数据分析师 经营分析师 经营分析助理 财务分析师 数据工程师'],
     ['软件工程 计算机 编程 程序员 前端 后端 写代码 python 开发','前端开发工程师 后端开发工程师 软件测试工程师 人工智能应用工程师 数据工程师 机器学习工程师'],
     ['微信小程序 @vue/cli','前端开发工程师 产品经理 软件测试工程师'],
-    ['微信生态 企业微信 渠道运营','社群运营 用户运营 市场活动策划'],
+    ['微信生态 企业微信 渠道运营 私域 社群 用户增长 留存 促活 裂变','社群运营 用户运营 产品运营 客户成功经理 市场活动策划'],
     ['微信公众号 新媒体运营','内容策划 新闻编辑 社群运营'],
     ['美术 绘画 画画 平面设计 视觉 绘图 排版','插画师 视觉设计师 界面设计师 包装设计师'],
-    ['审美 交互 ui 原型 像素 体验设计','交互设计师 界面设计师 视觉设计师 工业设计师'],
+    ['审美 交互 ui ux uiux uxui 原型 像素 体验设计','交互设计师 界面设计师 视觉设计师 工业设计师'],
     ['新闻 传播 文学 写作 写文章 文案 中文 汉语言','内容策划 图书编辑 广告文案 新闻编辑 编剧 技术写作工程师'],
     ['影视 电影 视频 剪辑 影像 短片','编导 视频剪辑师 摄像师 动画师'],
     ['音乐 声音 音频 编曲','音乐制作人 视频剪辑师'],
     ['摄影 拍照','摄影师 摄像师 宠物摄影师'],
     ['自媒体 内容创作 博主 做攻略 公众号','内容策划 编导 图书编辑 广告文案 课程设计师'],
     ['游戏攻略 教别人 讲解 科普 教程 讲明白','课程设计师 技术写作工程师 企业培训师 博物馆讲解员'],
-    ['教学 教育 教师 师范 上课 讲课 课程 直播课','课程设计师 中学教师 小学教师 企业培训师 教务专员 研学旅行指导师'],
+    ['教学 教育 教师 老师 教书 师范 上课 讲课 课程 直播课 教培 班主任','课程设计师 中学教师 小学教师 幼儿教师 企业培训师 职业技能培训教师 体育教师 教务专员 研学旅行指导师'],
     ['家庭教育 婚姻家庭','社会工作者 社区工作者 课程设计师'],
     ['居家养老','居家养老服务员 养老护理员 社会工作者'],
+    ['法学 法律 法考 司法考试 律师 法务 合规 诉讼 合同审查','律师助理 法务专员 合规专员 知识产权专员'],
+    ['考公 公务员 事业编 考编 体制内 选调 政务 行政窗口 街道','政务服务专员 公共事务文员 社区工作者 社会工作者 档案管理员'],
+    ['心理学 心理咨询 情绪疏导 生涯规划 就业指导','职业指导师 社会工作者 用户研究员 组织发展专员 社区工作者'],
+    ['人力资源 人事 猎头 薪酬 绩效 员工关系 组织发展 hrbp od','人力资源专员 招聘专员 组织发展专员 企业培训师 行政专员'],
+    ['外贸 出海 跨境 海外运营 海外推广 英语 笔译 口译 小语种 国际贸易 跟单 报关','跨境电商运营 国际货运代理 翻译 商务拓展经理 采购专员'],
     ['门店 零售 店长 库存 进销存 补货','商品运营 经营分析助理 零售店长 零售运营专员 门店督导'],
     ['电商 网店 直播带货','电商运营 商品运营 电商主播 跨境电商运营'],
     ['机械 机电 维修 机械设计 工科 自动化','机械设计工程师 工艺工程师 设备维修技术员 工业机器人操作员'],
+    ['电子信息 单片机 嵌入式 硬件 电路 pcb 电气 芯片 物联网 通信工程','设备维修技术员 工业机器人操作员 机械设计工程师 工艺工程师 软件测试工程师'],
+    ['土木 土木工程 建筑工程 工程管理 施工员 工程造价 工地 监理','工程造价员 施工项目协调员 工程资料员 建筑设计师 物业管家'],
+    ['化工 化学工程 工艺工程 材料科学 高分子 制药 生物医药 实验室 检验检测','工艺工程师 材料测试工程师 质量检验员 科研助理 环境监测员'],
+    ['食品工程 食品科学 食品安全 品控','食品质量管理员 质量检验员 西式面点师 采购专员'],
     ['园艺 种植 养花 植物 插花 花艺','插花花艺师 园艺师 景观设计师 农业技术推广员'],
     ['宠物 小动物 养猫 养狗','宠物饲养员 宠物行为训练师 宠物美容师 宠物摄影师'],
     ['烘焙 做甜品 面包 蛋糕','西式面点师 裱花师 咖啡师'],
     ['木作 手工 手作 diy','木工 陶瓷制作师 皮具制作师 插花花艺师'],
     ['财务 会计 金融','财务分析师 会计 审计员 经营分析师'],
-    ['固定资产 资产盘点 资产管理 核算 审计','会计 审计员 财务分析师 仓库管理员'],
+    ['固定资产 资产盘点 资产管理 资产评估 财务尽调 核算 审计','会计 审计员 财务分析师 仓库管理员'],
     ['数据资产 数字资产','数据工程师 数据分析师 档案管理员'],
     ['市场营销 推广 营销 投放渠道','市场活动策划 品牌策划 商务拓展经理 广告投放优化师'],
     ['销售 推销 电销 卖货 跑业务 拉客户','销售代表 大客户经理 商务拓展经理 导购员 健身会籍顾问 售前顾问 电商主播'],
     ['渠道销售','销售代表 大客户经理 商务拓展经理'],
     ['电话客服 售后邮箱 工单处理','客户服务专员 客服质检员 电商客服'],
-    ['客服 售后 电话沟通','客户服务专员 客服质检员 客户成功经理 电商客服 用户研究员']
+    ['客服 售后 电话沟通 客户续约','客户服务专员 客服质检员 客户成功经理 电商客服 用户研究员']
   ].map(([a,b])=>[words(a.toLowerCase()),new Set(words(b))]);
-  // The task id links the activity demonstrated, not the title a person must pursue.
+  // Synchronized with Practice card roles so bare task IDs map to the exact same occupations.
   const samples=[
-    '产品经理 用户研究员 交互设计师','插花花艺师 服装搭配师 裱花师','民宿管家 客户服务专员 酒店前台','新闻编辑 统计调查员','售前顾问 视觉设计师 项目经理','用户研究员 统计调查员 社会工作者',
-    '经营分析师 零售运营专员 数据分析师','会计 出纳 审计员','仓库管理员 商品运营','数据分析师 课程设计师 统计调查员','采购专员 供应链计划员','数据标注员 经营分析助理 档案管理员',
-    '课程设计师 企业培训师 技术写作工程师','中学教师 小学教师 课程设计师','项目经理 组织发展专员','客服组长 企业培训师 门店督导','社群运营 社区工作者 项目经理','职业指导师 社会工作者 客户服务专员',
-    '内容策划 广告文案 新闻编辑','编导 摄像师 视频剪辑师','视觉设计师 界面设计师 交互设计师','陈列设计师 室内设计师 整理收纳师','博物馆讲解员 策展人 导游','音乐制作人 视频剪辑师',
-    '零售店长 客服组长 生产计划员','生产计划员 施工项目协调员','物流调度员 供应链计划员','商品运营 供应链计划员 零售店长','会展策划 体育赛事运营 景区运营专员','客服组长 行政专员 门店督导',
-    '质量检验员 食品质量管理员','设备维修技术员 自行车维修工','服装制版师 木工 皮具制作师','农业技术推广员 农业经理人 果树栽培工','环境监测员 林业调查员 环境教育讲师','陶瓷制作师 皮具制作师 工业设计师',
-    '导购员 销售代表 售前顾问','市场活动策划 品牌策划','零售店长 经营分析师 餐饮店长','商务拓展经理 大客户经理 售前顾问','用户运营 用户研究员 客户成功经理','项目经理 会展策划',
-    '档案管理员 图书编辑','交互设计师 用户研究员 数字内容无障碍测试员','产品经理 政务服务专员 交互设计师','旅行定制师 研学旅行指导师','专项运动教练 企业培训师','数据分析师 广告投放优化师 产品运营',
+    '用户研究员 产品经理 零售运营专员','插花花艺师 导购员 婚礼策划师','客户服务专员 酒店前台 民宿管家','新闻编辑 数据分析师 公共事务文员','视觉设计师 交互设计师 项目经理','用户研究员 社区工作者 统计调查员',
+    '经营分析师 数据分析师 零售店长','出纳 会计 审计员','仓库管理员 零售店长 质量检验员','统计调查员 课程设计师 数据分析师','采购专员 供应链计划员 会展策划','数据标注员 数据工程师 采购专员',
+    '企业培训师 技术写作工程师 职业技能培训教师','小学教师 课程设计师 中学教师','组织发展专员 项目经理 会展策划','企业培训师 客服组长 软件实施顾问','商务拓展经理 会展策划 社区工作者','社会工作者 职业指导师 专项运动教练',
+    '新闻编辑 市场活动策划 数字内容无障碍测试员','摄影师 编导 视频剪辑师','视觉设计师 交互设计师 医疗导诊员','陈列设计师 商品运营 视觉设计师','博物馆讲解员 策展人 新闻编辑','音乐制作人 视频剪辑师 主持人',
+    '教务专员 体育赛事运营 人力资源专员','生产计划员 工艺工程师 项目经理','物流调度员 快递员 国际货运代理','西式面点师 供应链计划员 零售店长','会展策划 社群运营 体育赛事运营','软件实施顾问 民宿管家 酒店前台',
+    '质量检验员 统计调查员 工艺工程师','软件测试工程师 设备维修技术员 软件实施顾问','包装设计师 工业设计师 服装制版师','农业技术推广员 科研助理 农业经理人','环境监测员 公益项目专员 统计调查员','工业设计师 木工 包装设计师',
+    '导购员 销售代表 客户服务专员','市场活动策划 品牌策划 零售运营专员','财务分析师 零售店长 经营分析师','大客户经理 视觉设计师 项目经理','客户成功经理 用户运营 用户研究员','项目经理 会展策划 商务拓展经理',
+    '档案管理员 摄影师 数据工程师','交互设计师 用户研究员 产品经理','政务服务专员 产品经理 用户研究员','旅行定制师 导游 景区运营专员','企业培训师 主持人 课程设计师','数据分析师 内容策划 产品运营',
     '用户研究员 产品经理 课程设计师','视频剪辑师 课程设计师 内容策划','软件测试工程师 人工智能应用工程师 人工智能产品经理'
   ].map(words);
   const trialSignal={'想再试一次':9,'感兴趣但需要帮助':6,'能做但有点累':-3,'不想再做':-10};
   const fallback=['课程设计师','插花花艺师','经营分析助理','物流调度员','环境监测员'];
-  // A public source may have a date in its path, but a URL can also contain contacts.
-  const contacts=/(?<![\w.+-])[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:微信号?|\bwx|\bwechat)\s*(?:是|为)?\s*[:：]?\s*[a-z0-9_-]{5,}|(?:身份证(?:号(?:码)?)?\s*[:：]?\s*)?\d{17}x|(?:\+?86[- ]?)?1[3-9]\d[- ]\d{4}[- ]\d{4}|\d{7,18}x?/gi;
+  const genericSkills=new Set(['沟通','客户沟通','记录','观察','检查','服务','协调','协作','解释','倾听','引导','计划','反馈','整理','分类','工艺']);
+  const strictLicensed=new Set(['临床医师','护士','药师','兽医师']);
+  const medicalContext=/医疗|医学|医生|医师|从医|临床|护理|护士|药学|药师|制药|生物医药|医院|诊所|康复|康养/;
+  const veterinaryContext=/兽医(?:师)?|动物医学|宠物医(?:疗|院|生)|畜牧/g;
+  function medicalEvidence(name,positive){
+    return positive.split('，').some(part=>{
+      if(/(?:没有|缺乏|没学过|没做过|没接触过|非|无)(?:任何|相关)?(?:医疗|医学|医护|临床|护理|药学|兽医|动物医学)/.test(part))return false;
+      const human=part.replace(veterinaryContext,'');
+      return name==='兽医师'?human!==part:medicalContext.test(human);
+    });
+  }
+  const medicalIndustry=/(?:医疗(?:卫生|健康|与康养)?|医护|医学|医药卫生)(?:行业|领域|方向|相关|这行|类|工作|岗位|职业|方面|了?$)/;
+  // Remove complete identifiers first, before “用户” or another metric can claim their digits.
+  const email=/(?<![\w.+-])[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi;
+  const contacts=new RegExp([
+    /(?:微信号?|\bwx|\bwechat)\s*(?:号|是|为)?\s*[:：]?\s*[a-z0-9_-]{5,}/.source,
+    /(?:身份证(?:号(?:码)?)?|电话|手机(?:号(?:码)?)?|固话|座机|联系方式|\bqq(?:号)?|工号|学号|证件号?|银行卡号?|卡号)\s*(?:是|为)?\s*[:：]?\s*\+?\d[\d -]{4,20}[\dxX]/.source,
+    /(?<!\d)(?:\+?86[- ]?)?1[3-9]\d[- ]?\d{4}[- ]?\d{4}(?!\d)/.source,
+    /(?<!\d)0\d{2,3}[- ]\d{7,8}(?!\d)/.source,
+    /(?<!\d)\d{17}[\dx](?!\d)/.source
+  ].join('|'),'gi');
+  // Bare user and order numbers may be identifiers. Keep counts, ranges and explicit units.
+  const metricName=/(?:年薪|月薪|薪资|工资|底薪|收入|营收|销售额|成交额|流水|预算|成本|利润|gmv|(?:订单|用户|阅读|播放|曝光)(?:数量?|量|(?=\s*(?:从|达|突破)))|销量|业绩|金额|估值|融资)/.source;
+  const amount=/\d{1,12}(?!\d)(?:\.\d+)?/.source;
+  const unit=/(?:元|块|万元?|亿元?|人次|人|户|单|件|笔|次|篇|条|%|\+)/.source;
+  const growth=String.raw`(?:\s*${unit}?\s*(?:至|到|涨到|升至|增至|提高到|降到|-|~)\s*${amount})?`;
+  const metric=String.raw`${metricName}\s*(?:约|超|突破|破|达到?|到|近|从)?\s*${amount}${growth}`;
+  const metricsOrDigits=new RegExp(String.raw`(${metric}|(?<!\d)${amount}\s*${unit}(?![\w@.-]))|\d{7,}x?`,'gi');
   function redact(value){
     if(typeof value!=='string')return '';
-    return value.split(/(https?:\/\/[\w.:~%/@+-]+)/gi).map((part,i)=>part.replace(contacts,
-      token=>i%2&&/^(?:19|20)\d\d(?:0[1-9]|1[012])(?:0[1-9]|[12]\d|3[01])$/.test(token)?token:' ')).join('');
+    const safe=value.replace(email,' ').replace(contacts,' ');
+    return safe.split(/(https?:\/\/[\w.:~%/@+-]+)/gi).map((part,i)=>{
+      if(i%2)return part.replace(/\d{7,}x?/gi,t=>/^(?:19|20)\d\d(?:0[1-9]|1[012])(?:0[1-9]|[12]\d|3[01])$/.test(t)?t:' ');
+      return part.replace(metricsOrDigits,(token,kept)=>kept||' ');
+    }).join('');
   }
   const resources=/家庭背景|家庭条件|家境|家里有|靠家里|父母(?:安排|做|是|经营)|亲戚|关系网|人脉|家底|家产|存款|资金储备|个人资产|家庭资产|自带客户|客户资源|自带渠道|个人渠道|社会资源|个人资源|粉丝\s*\d+|\d+\s*[万wW千kK]?\s*个?粉丝|有粉丝基础/;
   // Keep the intent verb after a transition, including in “不想做销售想做教育”.
@@ -102,11 +140,35 @@ const Finder = (() => {
     const source=s.ratings&&Object.hasOwn(s.ratings,j.name)?s.ratings[j.name]:[];
     return [0,1,2].map(i=>Array.isArray(source)&&Number.isFinite(source[i])&&source[i]>=0&&source[i]<=100?source[i]:null);
   };
-  const marked=(a,text)=>a.find(v=>v.length>=2&&text.includes(v.toLowerCase()));
+  const escRegex=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const termPatternCache=new Map();
+  function termRegex(raw,global=false){
+    const k=String(raw||'').toLowerCase();
+    const cacheKey=k+(global?'/g':'');
+    if(termPatternCache.has(cacheKey))return termPatternCache.get(cacheKey);
+    let body;
+    if(k==='木工')body='(?<!土)木工';
+    else if(k==='电工')body='(?<![机光邮]|无线)电工(?!程)';
+    else if(k==='律师')body='(?<!调)律师';
+    else if(k==='化工')body='(?<!自动|数字|智能|信息|优)化工(?!作|具|程|艺|时|序|单)';
+    else if(k==='自动化')body='自动化(?!工作流|流程|脚本|测试|工具|办公|报表|文档)';
+    else if(k==='人事')body='人事(?!业(?!务)|情|迹|宜|件)';
+    else{
+      body=escRegex(k);
+      if(/^[a-z]/.test(k))body='(?<![a-z])'+body;
+      if(/[a-z]$/.test(k))body+='(?![a-z])';
+    }
+    const re=new RegExp(body,global?'gi':'i');
+    termPatternCache.set(cacheKey,re);
+    return re;
+  }
+  const hasTerm=(text,term)=>typeof text==='string'&&typeof term==='string'&&term.length>=2&&termRegex(term).test(text);
+  const marked=(a,text)=>a.find(v=>hasTerm(text,v));
   const matches=text=>cues.map(([keys,roles])=>[marked(keys,text),roles]).filter(([k])=>k);
+  const exactStems=new Set(['审计','法务','合规','内控','风控','理赔','教务','招聘','采购','造价','测绘']);
   const jobTerms=j=>names(j).flatMap(x=>{
     const stem=x.replace(/(?:工程师|师|专员|员)$/,'');
-    return (stem.length>=4||stem==='审计')&&stem!==x?[x,stem]:[x];
+    return (stem.length>=4||exactStems.has(stem))&&stem!==x?[x,stem]:[x];
   });
   // Match the most specific title first: “AI产品经理” and “产品经理” can be distinct choices.
   function namedJobs(text,directory){
@@ -116,13 +178,13 @@ const Finder = (() => {
     for(const j of directory){
       for(const term of jobTerms(j)){
         const key=term.toLowerCase();
-        if(key.length>=2&&text.includes(key))hits.push({key,name:j.name});
+        if(key.length>=2&&hasTerm(text,key))hits.push({key,name:j.name});
       }
     }
     for(const {key,name} of hits.sort((a,b)=>b.key.length-a.key.length)){
-      if(!text.includes(key))continue;
+      if(!hasTerm(text,key))continue;
       found.add(name);
-      text=text.replaceAll(key,'，');
+      text=text.replace(termRegex(key,true),'，');
     }
     return found;
   }
@@ -154,7 +216,7 @@ const Finder = (() => {
         hasAntecedent=false;
       }
     });
-    const refused=negative.join('，'),excluded=new Set(strings(s.reject));
+    const refused=negative.join('，'),reject=new Set(strings(s.reject)),excluded=new Set(reject);
     if(refused){
       // Experience alone must never override a refusal. An explicitly desired
       // adjacent role may override a broad association, never a direct refusal.
@@ -164,11 +226,17 @@ const Finder = (() => {
         for(const name of roles)if(!wanted.has(name))excluded.add(name);
       }
       for(const name of namedJobs(refused,directory))excluded.add(name);
+      if(negative.some(part=>medicalIndustry.test(part.trim()))){
+        // A previously selected target must not override an explicit industry refusal.
+        for(const j of directory)if(j.sector==='医疗与康养'||strictLicensed.has(j.name)){
+          reject.add(j.name);excluded.add(j.name);
+        }
+      }
     }
     if(s.reject?.length){
       for(const j of directory)if(names(j).some(x=>excluded.has(x)))excluded.add(j.name);
     }
-    return {positive:positive.join('，'),negative:refused,excluded};
+    return {positive:positive.join('，'),negative:refused,excluded,reject};
   }
   function signals(s,directory){
     const dislike=active(s.dislike,labels),like=active(s.like,labels).filter(k=>!dislike.includes(k));
@@ -176,9 +244,9 @@ const Finder = (() => {
       const roles=strings(t.roles);
       return {...t,roles:roles.length?roles:samples[Number(/^T(\d\d)$/.exec(t.id)?.[1])-1]??[]};
     });
-    const {positive,negative,excluded}=preferences(s,directory);
-    return {like,dislike,feedback,positive,negative,excluded,
-      wants:matches(positive),reject:new Set(strings(s.reject)),goal:clean(s.goal).toLowerCase(),
+    const {positive,negative,excluded,reject}=preferences(s,directory);
+    return {like,dislike,feedback,positive,negative,excluded,reject,
+      wants:matches(positive),targets:namedJobs(clean(s.goal).toLowerCase(),directory),
       priorities:active(s.priority,Object.keys(values))};
   }
   function assess(j,s,info){
@@ -192,14 +260,17 @@ const Finder = (() => {
     const self=scoreSet(s,j);
     const termsForJob=jobTerms(j);
     const a=marked(termsForJob,positive);
-    const target=marked(termsForJob,info.goal);
+    const target=info.targets.has(j.name);
     const terms=wants.filter(([,r])=>r.has(j.name)).map(([term])=>term);
     const b=terms[0];
-    const c=marked(words(j.skills),positive);
+    const allSkills=words(j.skills);
+    const cSpecific=marked(allSkills.filter(w=>!genericSkills.has(w)),positive);
+    const c=cSpecific||((wanted.length||a||b||focus)?marked(allSkills,positive):undefined);
     const relevant=feedback.filter(t=>t.roles.length?t.roles.includes(j.name)
-      :[t.task,...words(t.skills)].some(x=>x&&[j.name,...words(j.skills)].includes(x)));
+      :[t.task,...words(t.skills)].some(x=>x&&[j.name,...allSkills].includes(x)));
     const preferred=relevant.find(t=>trialSignal[t.feeling]>0);
     const avoided=relevant.find(t=>trialSignal[t.feeling]<0);
+    if(strictLicensed.has(j.name)&&!focus&&self.every(x=>x===null)&&!preferred&&!medicalEvidence(j.name,positive))return;
     const evidence=[];
     let rank=0;
     if(focus){rank+=24;evidence.push('你希望重点了解这个方向');}
@@ -232,7 +303,7 @@ const Finder = (() => {
     const first=direct.some(k=>like.includes(k));
     const estimate=wanted.length?(warn.length?50:first?75:50):null;
     const fallbackIndex=fallback.indexOf(j.name);
-    return {job:{...j,reason,activities:tags},evidence,warn,rank,estimate,self,fallbackIndex:fallbackIndex<0?100:fallbackIndex};
+    return {job:{...j,reason,activities:tags,matched:rank>0||evidence.length>0},evidence,warn,rank,estimate,self,fallbackIndex:fallbackIndex<0?100:fallbackIndex};
   }
   function choose(s,directory,info){
     const pool=directory.map(j=>assess(j,s,info)).filter(Boolean);
@@ -303,6 +374,6 @@ const Finder = (() => {
     if(Number.isFinite(hours)&&hours>=.5&&hours<=112)p.hours=hours;
     return C.validate(p);
   }
-  return {pick,report,redact,preferences};
+  return {pick,report,redact,preferences,hasTerm};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=Finder;

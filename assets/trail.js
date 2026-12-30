@@ -46,6 +46,32 @@ const tags=(options,k,val)=>`<div class="tagset">${options.map((n,i)=>`<button c
 const vpic=i=>i===9?'<div class="islet" aria-hidden="true"></div>':i>9?`<div class="art" style="background-position:${i===10?0:100}% 0%" aria-hidden="true"></div>`:`<div class="vignette" style="--cx:${i%3*50}%;--cy:${Math.floor(i/3)*50}%" aria-hidden="true"></div>`;
 const line=(k,v)=>v?`<div class="item"><b>${esc(k)}</b>${esc(v)}</div>`:'';
 let s,step=-1,avoid=false,trial=null,records=[],busy=null,preview=null,reportState=null,savedReport=null,toastTimer,dirty=false,historyVersion=0;
+// A service can restart on the same port. Never reuse an unscoped draft or
+// save a session token. Offline pages are isolated by their file path.
+const draftScope=/^[a-f0-9]{32}$/.test(boot.draftId||'')
+  ? (boot.seed?'seed:':'service:')+boot.draftId
+  : boot.token||boot.seed?'':'offline:'+(location.pathname||'/');
+const draftKey='career-compass-draft-v3:'+draftScope;
+let draftStore=null;
+function journeyData(exporting=false){
+  const pending=trial?{blind:trial.blind,focus:trial.focus,answers:trial.answers,hints:trial.hints,skip:trial.skip,id:trial.t.id}:null;
+  return {journey:2,state:s,step,pending,accepted:preview,report:savedReport||(exporting&&!pending?doc():null)};
+}
+function saveDraft(){
+  if(!draftStore)return;
+  try{
+    const data={...journeyData(),journal:!journal.hidden&&!trial,avoid,dirty};
+    if(data.journal&&p)data.report=snapshot();
+    draftStore.setItem(draftKey,JSON.stringify(data));
+  }catch{
+    // Quota failures leave the previous person's data untouched unless removed.
+    dropDraft();draftStore=null;
+    message('当前无法暂存，请在刷新前保存旅程。');
+  }
+}
+function dropDraft(){
+  try{draftStore?.removeItem(draftKey)}catch{draftStore=null}
+}
 function reset(){
   return {stage:'均衡',mode:'深度版',background:'',goal:'',major:'',intent:'',like:[],dislike:[],skills:'',priority:[],notes:'',focus:'',reject:[],trials:[],hours:8,ratings:Object.create(null),checks:Object.create(null),imported:null,progress:[],recap:[],completed:[]};
 }
@@ -56,7 +82,7 @@ function contents(label,body){
   if(!sheet.open)sheet.showModal();
 }
 function warn(t){const spot=$('sheetWarn');if(spot)spot.textContent=t;else message(t);}
-function touch({keepAdvice=false}={}){dirty=true;savedReport=null;if(!keepAdvice)preview=null;historyVersion++}
+function touch({keepAdvice=false}={}){dirty=true;savedReport=null;if(!keepAdvice)preview=null;historyVersion++;saveDraft()}
 function toggle(a,x){const i=a.indexOf(x);if(i<0)a.push(x);else a.splice(i,1)}
 function modeName(){return s.mode||modes[1]}
 function home(){
@@ -158,27 +184,52 @@ function finishPractice(i){
   s.trials.push({id:t.id,task:t.task,skills:t.skills,answer:answers.join(' → '),feeling:feelings[i],reflection:text($('reflection')?.value),note:review.note,next:review.next,roles:review.roles,hints,blind,focus});
   trial=null;touch();complete(2);go(2);
 }
+// A new refusal can hide an imported recommendation. Keep the original
+// assessment intact so removing that refusal restores its scores and routes.
+function importedExclusions(state=s){
+  const old=state.imported;
+  if(!old)return new Set(state.reject);
+  const changes={...state,
+    background:matchesProfile(state.background,old)?'':state.background,
+    goal:state.goal===text(old.summary)?'':state.goal};
+  return Finder.preferences(changes,jobDirectory(state)).excluded;
+}
 function picks(state=s){
   const rows=Finder.pick(background(state),directory);
   if(!state.imported)return rows;
   const jobs=jobDirectory(state);
-  const prior=state.imported.jobs.filter(j=>!state.reject.includes(j.name)).map(j=>({
+  const excluded=importedExclusions(state);
+  const prior=state.imported.jobs.filter(j=>!excluded.has(j.name)).map(j=>({
     ...jobs.find(row=>row.name===j.name),reason:'来自已导入的职业档案。'
   }));
-  return [...prior,...rows.filter(row=>!prior.some(j=>j.name===row.name))].slice(0,Math.max(prior.length,5));
+  return [...prior,...rows.filter(row=>!excluded.has(row.name)&&!prior.some(j=>j.name===row.name))].slice(0,Math.max(prior.length,5));
 }
 function compare(){
+  const items=picks();
+  const typed=!!(s.background||s.goal||s.skills||s.major)&&!s.like.length&&!s.trials.length;
+  const unmatched=typed&&items.every(j=>!j.matched&&!s.imported?.jobs.some(x=>x.name===j.name));
   return `${title('04　/　换个角度','哪种日常值得留下？','比较真实任务和容易消耗你的部分。这些是探索方向，随时可以换。')}
-    ${picks().map((j,i)=>`<article class="role"><div class="t-head"><h3>${esc(j.name)}</h3><span class="t-eyebrow">${s.focus===j.name?'已选作目标':esc(j.sector)}</span></div><p>${esc(j.work)}。</p><small class="t-small">${esc(j.reason)} 需留意${esc(j.drain)}。</small><div class="t-group">${act('set:'+i,s.focus===j.name?'取消目标':'设为目标',s.focus===j.name?'go':'')}${act('test:'+i,'试做')}${act('rate:'+i,s.ratings[j.name]?'修改自评':'我来评价')}${act('drop:'+i,'换掉','bare')}</div></article>`).join('')}
+    ${unmatched?'<div class="t-note">内置 224 张常用岗位卡暂未直接命中你填写的细分方向，下方先提供跨领域对照。可点「另找一个方向」，或在手册页检索 1,687 项完整职业索引。</div>':''}
+    ${items.map((j,i)=>`<article class="role"><div class="t-head"><h3>${esc(j.name)}</h3><span class="t-eyebrow">${s.focus===j.name?'已选作目标':esc(j.sector)}</span></div><p>${esc(j.work)}。</p><small class="t-small">${esc(j.reason)} 需留意${esc(j.drain)}。</small><div class="t-group">${act('set:'+i,s.focus===j.name?'取消目标':'设为目标',s.focus===j.name?'go':'')}${act('test:'+i,'试做')}${act('rate:'+i,s.ratings[j.name]?'修改自评':'我来评价')}${act('drop:'+i,'换掉','bare')}</div></article>`).join('')}
     <div class="t-group">${act('explicit','另找一个方向')}${s.reject.length?act('undo','恢复上个方向'):''}</div>${footer('定个小计划')}`;
+}
+function activeFocus(state){
+  if(!state.focus)return '';
+  const {reject,negative}=Finder.preferences(state,jobDirectory(state));
+  return reject.has(state.focus)||Finder.hasTerm(negative,state.focus)?'':state.focus;
+}
+function targetLabel(){
+  const focus=activeFocus(s);
+  return focus?'当前目标 · '+focus:'可以先比较几个方向，暂时不用选定一个。';
 }
 function planning(){
   return `${title('05　/　下一步','先做一件小事','用你能投入的时间，排出第一轮验证计划。')}
-    <div class="t-note">${esc(s.focus?'当前目标 · '+s.focus:'可以先比较几个方向，暂时不用选定一个。')}</div>
+    <div class="t-note" id="planFocus">${esc(targetLabel())}</div>
     <div class="t-form"><label>每周有效投入　<output id="hoursLabel">${s.hours} 小时</output><input type="range" min="0.5" max="${Math.max(40,s.hours)}" step="0.5" value="${s.hours}" id="effort"></label>
     ${field('notes','还有什么需要考虑？','比如不接受出差、希望先在岗尝试，或对画像有不同看法。',true)}</div>
     <details><summary>比较收入情景（选填，仅在本页计算）</summary>
       <p class="t-small">以元为单位，填自己的假设。转岗空窗期间按零收入试算，所有情景按月净额不变估算。</p>
+      <div id="cashStatus" class="t-small" aria-live="polite"></div>
       <div class="grid2 t-form">${[['base','当前每月到手'],['nextPay','新岗位每月到手'],['gapMonths','预计空窗月数'],['cost','一次性转型成本'],['side','副业每月净增'],['sideCost','副业启动费']].map(([k,label])=>`<label>${label}<input type="number" min="0" step="1" data-cash="${k}" placeholder="可留空" value="${esc(s.cash?.[k])}"></label>`).join('')}</div><p id="cashInfo" class="t-small"></p></details>
     <div class="t-divider"></div><div class="t-group">${act('journal','生成探索手册  →','go')}${online?act('analysis','让 AI 深度分析','red'):act('help','启用 AI 顾问')}</div>
     ${preview?'<p class="t-note">这一版已包含 AI 的分析。你仍可回到前面修改选择。</p>':''}
@@ -189,24 +240,51 @@ function planning(){
 
 function effort(){
   const numbers=s.cash??{};
-  const parse=k=>numbers[k]==null||numbers[k]===''?null:Math.max(0,Math.min(1e8,Number(numbers[k])||0));
+  const parse=k=>{
+    const raw=numbers[k],n=Number(raw);
+    return raw==null||String(raw).trim()===''||!Number.isFinite(n)||n<0||n>1e8?null:n;
+  };
   let base=parse('base'),later=parse('nextPay'),side=parse('side'),months=Math.min(36,Math.floor(parse('gapMonths')||0));
   if(base==null&&later==null&&side==null)return {};
   const money=[];
   if(base!=null)money.push({name:'维持当前工作',kind:'主业',flow:[[36,base]],cost:0,basis:'用你填写的每月到手收入作为对照。'});
-  if(later!=null)money.push({name:'直接转岗',kind:'主业',flow:[[months,0],[36-months,later]].filter(x=>x[0]),cost:parse('cost')||0,basis:'假设从本月起有 '+months+' 个月空窗，之后每月到手 '+yuan(later)+'。未填成本按零计。'});
+  if(later!=null)money.push({name:'直接转岗',kind:'主业',flow:[[months,0],[36-months,later]].filter(x=>x[0]),cost:parse('cost')||0,basis:months>=36?'假设 36 个月对比期内均处于准备或空窗期，期间按零收入计。':'假设从本月起有 '+months+' 个月空窗，之后每月到手 '+yuan(later)+'。未填成本按零计。'});
   if(side!=null&&base!=null)money.push({name:'主业加副业',kind:'副业',flow:[[36,base+side]],cost:parse('sideCost')||0,basis:'假设副业每月净增 '+yuan(side)+'，未填启动费按零计。'});
   return {money,baseline:base};
 }
 function updateBudget(){
   if(!$('cashInfo'))return;
   const {money=[],baseline}=effort();
-  $('cashInfo').textContent=money.map(m=>m.name+'首年 '+yuan(C.cash(m,baseline).year)).join('，')+(s.cash?.side&&baseline==null?' 请填主业收入再比较副业。':'');
+  const previous=importedScenarios().money?.length||0;
+  const filled=Object.values(s.cash||{}).some(v=>v!=null&&v!=='');
+  const status=$('cashStatus');
+  if(status){
+    const label=money.length?'手册将使用新填写的 '+money.length+' 条收入情景。':
+      previous?'手册将保留原档案的 '+previous+' 条收入情景。':'';
+    status.innerHTML=label+(filled&&previous?act('clearCash','清空并恢复原档案情景','bare'):'');
+  }
+  const info=money.map(m=>m.name+'首年 '+yuan(C.cash(m,baseline).year)).join('，');
+  const hint=s.cash?.side&&baseline==null?'请填当前每月到手，再比较副业。':
+    filled&&!money.length?'请补充有效的当前或新岗位月收入，才能生成新情景。':'';
+  $('cashInfo').textContent=[info,hint].filter(Boolean).join('。');
+}
+function importedScenarios(rejected=importedExclusions()){
+  const original=s.imported;
+  if(!original?.routes?.length)return {money:original?.money};
+  // Keep the status and the report on the same list of still-linked scenarios.
+  const removed=original.jobs.filter(j=>rejected.has(j.name));
+  const index=new Map(),routes=[];
+  for(const [i,r] of original.routes.entries()){
+    if(removed.some(j=>r.name.includes(j.name)))continue;
+    index.set(i,routes.length);routes.push(r);
+  }
+  const money=original.money?.flatMap(m=>m.route==null?[m]:index.has(m.route)?[{...m,route:index.get(m.route)}]:[]);
+  return {routes,money};
 }
 function mergeImported(plan){
   const original=s.imported;
   if(!original)return;
-  const rejected=new Set(s.reject);
+  const rejected=importedExclusions();
   const kept=original.jobs.filter(j=>!rejected.has(j.name)).map(job=>{
     const j={...job,scores:job.scores.slice()};
     if(s.ratings[j.name])j.scores.splice(0,3,...s.ratings[j.name]);
@@ -240,16 +318,9 @@ function mergeImported(plan){
   for(const key of ['questions','actions','sources']){
     if(original[key]?.length)plan[key]=original[key].slice();
   }
-  if(original.routes?.length){
-    // v1 money.route is a positional foreign key. Never point it to a different route.
-    const index=new Map(),routes=[];
-    for(const [i,r] of original.routes.entries()){
-      if(dropped&&original.jobs.some(j=>rejected.has(j.name)&&r.name.includes(j.name)))continue;
-      index.set(i,routes.length);routes.push(r);
-    }
-    if(routes.length)plan.routes=routes;
-    if(original.money)plan.money=original.money.flatMap(m=>m.route==null?[m]:index.has(m.route)?[{...m,route:index.get(m.route)}]:[]);
-  }else if(original.money)plan.money=original.money;
+  const {routes,money}=importedScenarios(rejected);
+  if(routes?.length)plan.routes=routes;
+  if(money)plan.money=money;
   if(original.baseline!=null)plan.baseline=original.baseline;
 }
 function doc(){
@@ -299,7 +370,7 @@ function background(state=s){
   const student=['在校探索','应届求职'].includes(state.stage);
   return {...state,background:[state.background,student?state.major:'',student?state.intent:''].filter(Boolean).join('，')};
 }
-function viewJournal(){
+function viewJournal(importing=false){
   if(sheet.open)sheet.close();if(coach.open)coach.close();
   const data=savedReport??doc();
   if(data.jobs.length||data.routes?.length)complete(4);
@@ -319,6 +390,8 @@ function viewJournal(){
     $('rank').querySelector('.headline').insertAdjacentHTML('afterend','<p class="sub">按当前线索列出试做方向。回到「看方向」给岗位自评后，可以比较适合度。胜任力和门槛需要另外核实。</p>');
   }
   scrollTo({top:0,behavior:'instant'});
+  if(importing)dirty=false;
+  saveDraft();
 }
 function complete(i){if(!s.progress.includes(i)){s.progress.push(i);dirty=true}}
 function syncJournal(){
@@ -344,6 +417,7 @@ function go(i,top=true){
   if(!top&&app.querySelector('.t-content'))app.querySelector('.t-content').style.animation='none';
   if(step===4)updateBudget();
   if(top)scrollTo({top:0,behavior:'instant'});
+  saveDraft();
 }
 function refreshPortrait(){if($('portrait'))$('portrait').innerHTML=profile()}
 // Keep only v1 fields. A valid report may contain unrelated metadata, which must
@@ -432,11 +506,10 @@ function clearSession(){
 }
 function journeyFile(){
   syncJournal();
-  const pending=trial?{blind:trial.blind,focus:trial.focus,answers:trial.answers,hints:trial.hints,skip:trial.skip,id:trial.t.id}:null;
-  download('职业漫游进度.json',JSON.stringify({journey:2,state:s,step,pending,accepted:preview,report:savedReport||(!pending?doc():null)},null,2),'application/json');
-  dirty=false;if(sheet.open)sheet.close();message('已导出。下次在「进度」中载入。');
+  download('职业漫游进度.json',JSON.stringify(journeyData(true),null,2),'application/json');
+  dirty=false;saveDraft();if(sheet.open)sheet.close();message('已导出。下次在「进度」中载入。');
 }
-function receive(data){
+function receive(data,fromDraft=false){
   if(data?.journey===2){
     const existing=data.report?safeReport(data.report):null;
     // Older journey files cached the imported report but not its editable data.
@@ -453,14 +526,17 @@ function receive(data){
       const t=Practice.choose(staged,boot.tasks,jobDirectory(),pending.id);
       if(t&&(!pending.id||t.id===pending.id))trial={t,blind,focus,skip,hints:Array.isArray(pending.hints)?pending.hints.filter(h=>h===0||h===1):[],answers:strings(pending.answers,2)};
     }
-    dirty=false;go(Number.isInteger(data.step)&&data.step>=-1&&data.step<5?data.step:-1);
-    if(existing&&!trial){contents('上次的旅程已载入',`<p>可以继续探索，也可以直接查看已保存的手册。</p><div class="t-group">${act('close','继续探索')}${act('journal','查看手册','go')}</div>`)}
+    dirty=fromDraft&&data.dirty===true;
+    avoid=fromDraft&&data.avoid===true;
+    if(fromDraft&&data.journal===true&&existing&&!trial)return viewJournal();
+    go(Number.isInteger(data.step)&&data.step>=-1&&data.step<5?data.step:-1);
+    if(existing&&!trial&&!fromDraft){contents('上次的旅程已载入',`<p>可以继续探索，也可以直接查看已保存的手册。</p><div class="t-group">${act('close','继续探索')}${act('journal','查看手册','go')}</div>`)}
   }else{
     const imported=safeReport(data);
     const next=safeState({stage:imported.stage,mode:imported.mode,hours:imported.hours,weights:imported.weights,
       background:profileText(imported),goal:imported.summary,recap:imported.history,
       completed:imported.completed,progress:[0,1],imported});
-    clearSession();s=next;savedReport=next.imported;viewJournal();dirty=false;
+    clearSession();s=next;savedReport=next.imported;viewJournal(true);
   }
 }
 function reorderList(from,to){
@@ -513,7 +589,8 @@ function rejectDialog(name){
   $('reasons').onclick=e=>{if(e.target.tagName==='BUTTON')reject(name,e.target.textContent)};
 }
 function openManage(){
-  contents('我的进度',`<p>当前选择留在本页，关闭或刷新前请导出。进度文件包含访谈摘要与试做记录，不含顾问聊天原文。</p>
+  const status=draftStore?'草稿仅在本标签页暂存。关闭标签页或更换服务前，请保存旅程。':'当前无法暂存草稿。刷新或关闭前，请保存旅程。';
+  contents('我的进度',`<p>${status}进度文件包含访谈摘要与试做记录，不含顾问聊天原文。</p>
     <div class="t-group">${act('export','保存旅程','go')}${act('import','载入档案')}${act('reset','重新开始')}</div>
     <div class="t-divider"></div><p class="t-small">${online?'当前顾问 · '+esc(boot.provider):'当前为离线模式'}</p>${act('help','模型连接与隐私')}`);
 }
@@ -553,7 +630,7 @@ function contextForCoach(){
   const v=background();
   const data={
     step:names[step]||'地图',stage:v.stage,mode:v.mode,background:v.background,goal:v.goal,skills:v.skills,notes:v.notes,
-    like:v.like,dislike:v.dislike,priority:v.priority,focus:v.focus,reject:v.reject.slice(-12),weeklyHours:v.hours,
+    like:v.like,dislike:v.dislike,priority:v.priority,focus:activeFocus(v),reject:v.reject.slice(-12),weeklyHours:v.hours,
     trials:v.trials.slice(-4).map(t=>({task:t.task,decision:t.answer,feeling:t.feeling,reflection:t.reflection,usedHints:t.hints?.length||0})),
     changes:v.recap.slice(-3),blind:!!trial?.blind
   };
@@ -651,7 +728,7 @@ async function askLocal(payload,signal){
       const session=await fetch('/api/session',{...options,headers:{'X-Compass-Session':'refresh'}});
       const next=await session.json();
       if(!session.ok||!/^[a-f0-9]{64}$/.test(next.token||''))throw Error(next.error||result.error);
-      if(next.provider!==boot.provider||next.provider!=='Codex')throw Error('模型连接已更新。为保护隐私，未自动重发。请保存旅程，重新打开并确认模型。');
+      if(boot.seed||next.reusable!==true||next.provider!==boot.provider||next.provider!=='Codex')throw Error('模型连接已更新。为保护隐私，未自动重发。请保存旅程，重新打开并确认模型。');
       boot.token=next.token;
       continue;
     }
@@ -661,7 +738,7 @@ async function askLocal(payload,signal){
 }
 async function send(){
   if(busy||!online)return;
-  const question=redact(text($('askText').value,1600));
+  const question=redact(text($('askText').value,1600)).trim();
   if(!question){$('askText').focus();return}
   draft={mode:sessionMode,question:$('askText').value};
   const ctrl=new AbortController(),ctx=contextForCoach(),ver=historyVersion,mode=sessionMode,history=historyForRequest();
@@ -694,7 +771,10 @@ async function send(){
 }
 function manageInput(e){
   const el=e.target,b=el.dataset;
-  if(b.bind){s[b.bind]=el.value;touch();refreshPortrait()}
+  if(b.bind){
+    s[b.bind]=el.value;touch();refreshPortrait();
+    if(step===4){$('planFocus').textContent=targetLabel();updateBudget()}
+  }
   if(el.id==='effort'){s.hours=+el.value;$('hoursLabel').textContent=el.value+' 小时';touch({keepAdvice:true})}
   if(b.cash){s.cash??={};s.cash[b.cash]=el.value;touch({keepAdvice:true});updateBudget()}
 }
@@ -717,7 +797,12 @@ function onAction(e){
     clearSession();s=safeState(boot.seed);dirty=true;return freshPractice(true);
   }
   if(a==='reset')return contents('开始一段新旅程？',`<p>将清除本页的选择和顾问对话。需要保留的话，请先保存旅程。</p><div class="t-group">${act('export','先保存旅程')}${act('clear','重新开始','red')}</div>`);
-  if(a==='clear'){clearSession();s=reset();dirty=false;return go(-1)}
+  if(a==='clear'){clearSession();s=reset();dirty=false;go(-1);return dropDraft()}
+  if(a==='clearCash'){
+    delete s.cash;
+    app.querySelectorAll?.('[data-cash]').forEach(el=>{el.value=''});
+    touch({keepAdvice:true});updateBudget();return;
+  }
   if(a==='import'){
     contents('载入旅程或旧档案',`<p>本地读取 JSON，确认后会替换当前选择。</p><input type="file" id="journeyFile" accept=".json,application/json"><textarea id="pasteState" rows="6" placeholder="也可以直接粘贴 JSON"></textarea><p class="t-alert" id="sheetWarn"></p>${act('read','载入','go')}`);
     $('journeyFile').onchange=async()=>{$('pasteState').value=await $('journeyFile').files[0].text()};return;
@@ -816,7 +901,11 @@ window.journey={exclude(name){syncJournal();rejectDialog(name)},follow(j,reason,
 }};
 [app,shelf,sheet,coach].forEach(el=>el.addEventListener('click',onAction));
 app.addEventListener('input',manageInput);
-journal.addEventListener('input',e=>{if(e.target.matches('input[type=range],input[data-done],#preset'))dirty=true});
+// Snapshot after the journal's own handlers have updated weights and checkboxes.
+function journalChanged(){dirty=true;syncJournal();saveDraft()}
+journal.addEventListener('input',e=>{if(e.target.matches('#weekly,#weights input'))journalChanged()});
+journal.addEventListener('change',e=>{if(e.target.matches('input[data-done],#preset'))journalChanged()});
+journal.addEventListener('click',e=>{if(e.target.id==='reset')journalChanged()});
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
 
 let dragFrom=null;
@@ -824,6 +913,28 @@ app.addEventListener('dragstart',e=>{const row=e.target.closest('[data-idx]');if
 app.addEventListener('dragend',()=>dragFrom=null);
 app.addEventListener('dragover',e=>{if(e.target.closest('[data-idx]'))e.preventDefault()});
 app.addEventListener('drop',e=>{const row=e.target.closest('[data-idx]');if(row&&dragFrom!==null){e.preventDefault();reorderList(dragFrom,+row.dataset.idx);dragFrom=null}});
-go(-1);
+function startJourney(){
+  // Access to sessionStorage itself can throw in a restricted browser.
+  // Do not write while validating or rendering the initial page.
+  let store,raw;
+  try{
+    if(draftScope){store=window.sessionStorage;raw=store?.getItem(draftKey)}
+  }catch{store=null}
+  if(raw){
+    try{
+      const cached=JSON.parse(raw);
+      if(cached?.journey!==2)throw Error('无法识别草稿。');
+      receive(cached,true);
+      draftStore=store;
+      return;
+    }catch{
+      try{store.removeItem(draftKey)}catch{store=null}
+      clearSession();s=reset();dirty=false;
+    }
+  }
+  go(-1);
+  draftStore=store;
+}
+startJourney();
 
 })();

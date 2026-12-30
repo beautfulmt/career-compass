@@ -3,7 +3,7 @@
 const http=require('node:http');
 const fs=require('node:fs');
 const {randomBytes}=require('node:crypto');
-const {modelFromEnv,PublicError,timeout}=require('./provider.js');
+const {modelFromEnv,normalizeEnv,PublicError,timeout}=require('./provider.js');
 const host='127.0.0.1';
 const bodyLimit=192*1024;
 const bad=()=>new PublicError(400,'提交内容格式不正确，请刷新页面后重试。');
@@ -32,7 +32,9 @@ function createBridge({
   timeoutMs=165000,token=randomBytes(32).toString('hex')
 }={}){
   if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))throw Error('启动会话无效');
-  const makePage=()=>build({token,provider:model.provider,kind:model.kind,canBind:model.canBind,seed});
+  // A separate per-launch identifier scopes drafts without persisting the request token.
+  const draftId=randomBytes(16).toString('hex');
+  const makePage=()=>build({token,provider:model.provider,kind:model.kind,canBind:model.canBind,seed,draftId});
   let bindingOffered=model.canBind,html=makePage();
   let active;
   const server=http.createServer({maxHeaderSize:16384,requestTimeout:20000,headersTimeout:10000},async(req,res)=>{
@@ -57,7 +59,10 @@ function createBridge({
       if(h.origin&&h.origin!==origin||site&&site!=='same-origin')return clientError();
       const identity={app:'career-compass',kind:kindOf(model)};
       // A blank launch must not inherit a prefilled profile or a bound chat.
-      if(h['x-compass-launch']==='check')identity.reusable=!dedicated;
+      if(h['x-compass-launch']==='check'){
+        identity.reusable=!dedicated;
+        if(h['x-compass-process'])identity.sameProcess=h['x-compass-process']===String(process.pid);
+      }
       return reply(200,identity);
     }
     if(req.method==='GET'&&req.url==='/'){
@@ -75,7 +80,7 @@ function createBridge({
     if(site&&site!=='same-origin')return clientError();
     if(req.method==='GET'&&req.url==='/api/session'){
       if(foreignOrigin||!localFetch||h['x-compass-session']!=='refresh')return clientError();
-      return reply(200,{provider:model.provider,token});
+      return reply(200,{provider:model.provider,token,reusable:!dedicated});
     }
     if(req.method!=='POST'||req.url!=='/api/coach')return reply(404,{error:'没有这个入口。'});
     // A browser integration can rewrite Origin on a genuine same-origin fetch.
@@ -121,7 +126,7 @@ function createBridge({
 }
 function start(args){
   const inspect=args[0]==='--launch-info';
-  const env={...process.env};
+  const env=normalizeEnv({...process.env});
   let port=env.COMPASS_PORT?Number(env.COMPASS_PORT):undefined,seedFile;
   for(let i=inspect?1:0;i<args.length;i++){
     if(args[i]==='--port')port=Number(args[++i]);

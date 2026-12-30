@@ -264,7 +264,7 @@ const Practice = (() => {
     const target=focus?.name||requested;
     const {positive:bg,negative,excluded}=matcher.preferences(s,directory);
     // An explicit practice choice can revisit a direction without changing the recommendations.
-    if(target)excluded.delete(target);
+    if(target&&!resumeId)excluded.delete(target);
     const liked=strings(s.like),avoided=strings(s.dislike);
     const pool=tasks.filter(t=>cards.has(t.id));
     const available=c=>c.roles.filter(role=>!excluded.has(role));
@@ -272,14 +272,16 @@ const Practice = (() => {
       if(roles.includes(target))roles.unshift(...roles.splice(roles.indexOf(target),1));
       return {...t,roles};
     }
+    // A saved worksheet is identified by its original task. A later change
+    // in preference can hide its roles but must not discard the answers.
     const stored=pool.find(t=>t.id===resumeId);
-    if(stored){
-      const roles=available(cards.get(stored.id));
-      if(roles.length)return taskWithRoles(stored,roles);
-    }
+    if(stored)return taskWithRoles(stored,available(cards.get(stored.id)));
     if(typeof resumeId==='string'&&resumeId.startsWith('R:')){
-      const saved=directory.find(x=>'R:'+x.name===resumeId&&!excluded.has(x.name));
-      if(saved)return specific(saved,excluded);
+      const saved=directory.find(x=>'R:'+x.name===resumeId);
+      if(saved){
+        const task=specific(saved,excluded);
+        return taskWithRoles(task,available(task));
+      }
     }
     const count=a=>trials.filter(x=>cards.get(x.id)?.activities.includes(a)).length;
     const candidates=[];
@@ -296,6 +298,7 @@ const Practice = (() => {
       const positive=c.activities.reduce((v,a)=>v+(liked.includes(a)?(main===a?11:5):0)/(1+count(a)),0);
       const recent=cards.get(trials.at(-1)?.id)?.activities||[];
       let rank=match>=0?100:0;
+      if(s.practiceActivity&&c.activities.includes(s.practiceActivity))rank+=main===s.practiceActivity?40:25;
       rank+=positive-(avoided.includes(main)?16:0)-(recent.includes(main)?9:0)-count(main)*2;
       // Use the same contextual weight for every occupation.
       if(terms.some(word=>matcher.specificSkill(word)&&matcher.hasTerm(bg,word)))rank+=5;
@@ -335,6 +338,7 @@ const Practice = (() => {
     if(!cards.has(t.id))notes.push('这次只看做事顺序，实际交付仍待验证。');
     return {note:notes.join(''),next:t.transfer,roles};
   }
-  return {choose,round,review};
+  const work=typeof module!=='undefined'&&module.exports?require('./work.js'):Workshop;
+  return {choose,round,review,work,title:t=>cards.get(t.id)?.title||'一份新委托'};
 })();
 if(typeof module!=='undefined')module.exports=Practice;

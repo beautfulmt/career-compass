@@ -129,3 +129,38 @@
   #trail .pin:nth-child(5){left:86%;top:36%}
   #trail .t-intro .t-group button{padding:10px 12px}
 }
+
+/* 实操中的材料、交付和复盘 */
+.work-brief,.work-prior,.draft-paper,.desk-old,.insights .item{overflow-wrap:anywhere;white-space:pre-wrap}
+.work-brief{padding:18px 21px;border:1px solid var(--line);background:var(--silk);border-radius:12px;margin:15px 0}
+.work-brief p,.work-prior p,.desk-old p{margin:4px 0;line-height:1.75}
+.work-prior,.draft-paper{border-left:3px solid #96af92;padding:8px 16px;background:#eaf0e68c;margin:12px 0;font-size:15px}
+.work-question{display:block;font-weight:600;line-height:1.6;margin:20px 0 10px;font-size:18px}
+#trail #draftWork{min-height:100px;font-weight:400;resize:vertical}
+.desk-list{list-style:none;padding:0;margin:16px 0}
+.desk-list li{display:flex;gap:12px;align-items:center;padding:11px 0;border-top:1px solid #16413523;color:#486756;font-size:15px}
+.desk-list span{display:grid;place-items:center;border-radius:50%;height:25px;width:25px;background:var(--silk);font-size:13px}
+.desk-list .active{font-weight:650;color:var(--g)}
+.desk-list .active span{background:var(--orange);color:white}
+.work-more,.desk-history{margin:14px 0;padding:12px 0;border-bottom:1px solid var(--line)}
+.work-more summary,.desk-history summary{cursor:pointer;font-weight:600}
+.desk-history summary{color:#486756;font-size:14px}
+.desk-history[open] summary,.work-more[open] summary{margin-bottom:12px}
+.work-more p{margin:12px 0;overflow-wrap:anywhere}
+.desk-check{display:flex;gap:10px;align-items:baseline;cursor:pointer;padding:8px 0}
+.desk-check input{accent-color:var(--g);flex:none}
+.insights .item{padding:13px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px}
+.insights b{color:#386454}
+.evidence-grid{width:100%;font-variant-numeric:tabular-nums;border-collapse:collapse;margin-top:12px;font-size:15px}
+.evidence-grid th,.evidence-grid td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}
+.evidence-grid :is(td,th):first-child{text-align:left}
+#trail .role .pending{margin:8px 0;color:#9d3b1c}
+#trail .t-content,.t-journal{overflow-wrap:anywhere}
+@media(max-width:760px){.insights .item{grid-template-columns:auto;gap:3px}.work-question{font-size:16px}.work-brief{padding:14px}.evidence-grid{min-width:0;font-size:14px}.evidence-grid th,.evidence-grid td{padding:5px 2px}.t-main:has(#draftWork) .t-journal{padding:8px 0;background:none}.t-main:has(#draftWork) .t-journal :is(ol,h3){display:none}}
+.work-grid{min-width:0;width:100%;table-layout:fixed;text-align:left;border-collapse:collapse;font-size:14px;margin:10px 0}
+.work-grid :is(th,td){padding:5px;text-align:left;white-space:normal}
+.work-grid th:first-child{width:21%}
+#trail .work-grid input[type=text]{margin:0;padding:7px 9px;min-width:0;font-size:15px;border-radius:6px}
+.t-main:has(.desk-list) .t-content{animation:none}
+#trail .t-content:has(.work-question) .end-row{margin-top:15px;padding-top:14px}
+@media(max-width:760px){.work-grid th:first-child{width:24%}.work-grid :is(th,td){padding:3px}#trail .work-grid input[type=text]{font-size:16px}}

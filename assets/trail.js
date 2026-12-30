@@ -24,6 +24,8 @@ function syncThread(){
   blindTask=next;
 }
 const app=$('trail'),shelf=$('tourTools'),sheet=$('sheet'),coach=$('coach'),journal=$('reportView');
+const W=Practice.work;
+const studentStage=state=>['在校探索','应届求职'].includes(state.stage);
 const modes=['轻量版','深度版','长期版'],names=['起点','找兴趣','做体验','看方向','定计划'];
 const events=[
  ['发现需求','听一位顾客讲烦恼'],['分析规律','从数据里找原因'],['表达创作','拍一段有意思的短片'],
@@ -36,10 +38,27 @@ const priorities=['创造价值','稳定收入','自主安排','持续成长','�
 const feelings=['想再试一次','感兴趣但需要帮助','能做但有点累','不想再做'];
 const text=(v,n=2400)=>typeof v==='string'?v.trim().slice(0,n):'';
 const strings=(x,n=30)=>Array.isArray(x)?x.slice(0,n).map(y=>text(y,700)).filter(Boolean):[];
-const profileText=p=>(p.profile||[]).join('。').replace(/。{2,}/g,'。');
-const matchesProfile=(value,p)=>[profileText(p),(p.profile||[]).join('。')].some(v=>text(v)===text(value));
+// Do not feed a student's major or a constraint back into the matcher's free text.
+const profileFields=[['专业与年级 · ','major'],['本专业就业意愿 · ','intent'],['现实底线 · ','limits']];
+function splitProfile(p){
+  const fields={},lines=[];
+  for(const line of p.profile||[]){
+    const entry=profileFields.find(([label])=>line.startsWith(label));
+    if(entry)fields[entry[1]]=text(line.slice(entry[0].length));
+    else lines.push(line);
+  }
+  return {...fields,lines,background:lines.join('。').replace(/。{2,}/g,'。')};
+}
+const fullProfile=p=>(p.profile||[]).join('。');
+const matchesProfile=(value,p)=>[splitProfile(p).background,fullProfile(p),fullProfile(p).replace(/。{2,}/g,'。')].some(v=>text(v)===text(value));
 function currentField(state,key){
   const value=state[key],old=state.imported;
+  if(key==='goal'&&old&&studentStage(old)&&value===text(old.summary)){
+    const line=old.profile?.find(x=>x.startsWith('当前目标 · '));
+    if(line)return text(line.slice('当前目标 · '.length));
+    // A previous offline recommendation is not the student's stated goal.
+    if(old.sources?.some(x=>x.includes('内置工作任务档案生成')))return '';
+  }
   const fromProfile=old&&(key==='background'&&matchesProfile(value,old)||key==='goal'&&value===text(old.summary));
   return fromProfile?C.weeklyText(value,state.hours):value;
 }
@@ -59,7 +78,7 @@ const draftScope=/^[a-f0-9]{32}$/.test(boot.draftId||'')
 const draftKey='career-compass-draft-v3:'+draftScope;
 let draftStore=null;
 function journeyData(exporting=false){
-  const pending=trial?{blind:trial.blind,focus:trial.focus,answers:trial.answers,hints:trial.hints,skip:trial.skip,id:trial.t.id}:null;
+  const pending=trial?{blind:trial.blind,focus:trial.focus,answers:trial.answers,hints:trial.hints,skip:trial.skip,id:trial.t.id,...(trial.work?{work:true,sheets:trial.sheets,inputs:trial.inputs,notes:trial.notes,enjoy:trial.enjoy,drain:trial.drain,feeling:trial.feeling,marked:trial.marked}:{})}:null;
   return {journey:2,state:s,step,pending,accepted:preview,report:savedReport||(exporting&&!pending?doc():null)};
 }
 function saveDraft(){
@@ -78,7 +97,7 @@ function dropDraft(){
   try{draftStore?.removeItem(draftKey)}catch{draftStore=null}
 }
 function reset(){
-  return {stage:'均衡',mode:'深度版',background:'',goal:'',major:'',intent:'',like:[],dislike:[],skills:'',priority:[],notes:'',focus:'',reject:[],trials:[],hours:8,ratings:Object.create(null),checks:Object.create(null),imported:null,progress:[],recap:[],completed:[]};
+  return {stage:'均衡',mode:'深度版',background:'',goal:'',tiring:'',evidence:'',limits:'',major:'',intent:'',like:[],dislike:[],skills:'',priority:[],notes:'',focus:'',reject:[],trials:[],hours:8,ratings:Object.create(null),checks:Object.create(null),imported:null,progress:[],recap:[],completed:[]};
 }
 s=reset();
 function message(t){clearTimeout(toastTimer);$('toast').textContent=t;toastTimer=setTimeout(()=>$('toast').textContent='',3400)}
@@ -95,7 +114,7 @@ function home(){
   const next=trial?2:Math.min(4,s.progress.length?Math.max(...s.progress)+1:(s.like.length?1:0));
   const cta=resume?act('page:'+next,'继续探索  →','red'):boot.seed?act('seed','接着上次，去做盲测  →','red'):act('page:0','开始探索  →','red');
   return `<div class="t-intro"><div class="t-head"><div><h1>去看看，哪种工作适合你？</h1>
-  <p>${resume?`你已完成 ${s.progress.length} 站，记录了 ${trialCount()} 次体验。`:boot.seed?'已备好上次访谈的摘要。可以接着体验，也可以从头开始。':'选出愿意重复的事，试一段真实工作，带走自己的职业手册。'}</p></div><div class="t-group">
+  <p>${resume?`你已完成 ${s.progress.length} 站，记录了 ${trialCount()} 次体验。`:boot.seed?'已备好上次访谈的摘要。可以接着体验，也可以从头开始。':'试做一份模拟委托，看看哪些事你愿意再做一次。'}</p></div><div class="t-group">
   ${!resume&&boot.seed?act('page:0','从头开始'):''}${cta}</div></div></div>
   <div class="island" aria-label="五站职业探索地图">${[[11,48],[29,17],[43,45],[69,14],[91,24]].map(([x,y],i)=>
     `<button class="pin ${next===i?'active':''}" data-act="page:${i}" style="--x:${x}%;--y:${y}%"><span>${s.progress.includes(i)?'✓':i+1}</span>${names[i]}</button>`).join('')}</div>
@@ -103,6 +122,8 @@ function home(){
   <div class="t-row"><small>点地图可以跳站。${online?'主动发送时才会调用 '+esc(boot.provider)+'。':'本页离线可用。'}</small><div class="t-group">${act('import','载入档案','bare')}${resume?act('reset','重新开始','bare'):''}</div></div>`;
 }
 function profile(){
+  if(trial?.work&&step===2)return deskSide();
+
   const last=s.trials.at(-1);
   const top=s.like.filter(x=>!s.dislike.includes(x)).slice(0,4);
   return `<div class="t-row"><h3>我的画像</h3><small>${s.progress.length} / 5 站</small></div>
@@ -116,14 +137,18 @@ function profile(){
 function footer(nextLabel='下一站',other=''){return `<div class="end-row">${act('page:'+(step-1),step?'上一步':'地图','bare')}<div class="t-group">${other}${act('next',nextLabel+'  →','go')}</div></div>`}
 function start(){
   const newGrad=['应届求职','在校探索'].includes(s.stage);
-  return `${title('01　/　'+modeName(),'你现在站在哪儿？','选最接近当下的状态。暂时说不清的地方可以留空。')}
+  return `${title('01　/　'+modeName(),'你现在站在哪儿？','选最接近当下的状态。不必有实习或工作经验。想不起来的可以先跳过。')}
     ${tags(Object.keys(C.stages),'stage',[s.stage])}
     <div class="t-form">
       ${newGrad?field('major','你学的专业与年级','比如工业设计，大四')+'<div class="t-title">想做专业相关的工作吗？</div>'+tags(['很想','也看其他方向','准备跨专业','还不了解'],'intent',[s.intent]):''}
-      ${field('background',newGrad?'做过的项目或实习':'现在或上一份工作','岗位、行业、工作年限都可以')}
+      ${field('background',newGrad?'上次小组作业、社团活动或生活里，你主动揽了哪件事？':'现在或上一份工作',newGrad?'比如给室友讲一道题，或一个人把出游路线排好':'岗位、行业、工作年限都可以')}
       ${field('goal','这次最想弄清什么？','比如，我擅长什么，还能做哪些工作？')}
-      ${s.mode!=='轻量版'?field('skills','一件让你有成就感的事','比如第一次帮同事弄懂一个工具。也可粘贴脱敏简历片段。',true):''}
-    </div>${footer('看看工作场景')}`;
+      ${field('skills',newGrad?'同学最常请你帮什么忙？上次你怎么做的？':'身边人常请你帮忙解决什么？上次你怎么做的？',newGrad?'比如把复习资料讲明白，后来同学能自己解题了':'选一件你亲手完成的小事，写下结果或反馈。',true)}
+      <details class="work-more" ${s.mode!=='轻量版'?'open':''}><summary>再想两个生活片段</summary>
+        ${field('evidence','没人催，也愿意多花时间做什么？','回忆最近一次，具体到哪一步。')}
+        ${field('tiring','哪件事你做得好，却不愿经常做？','比如每次都能把活动组织好，但最怕催人。')}
+      </details>
+    </div>${footer('看看工作场景',act('blind','直接盲测'))}`;
 }
 function interest(){
   return `${title('02　/　挑选场景',avoid?'哪几件事，你想少做一点？':'空出一个下午，你想做什么？','点选感兴趣的场景，选错了可以取消。会做和愿意做可以分开考虑。')}
@@ -145,21 +170,257 @@ function jobDirectory(state=s){
   }));
   return [...directory,...extra];
 }
-function freshPractice(blind,focus=''){
+function freshPractice(blind,focus='',activity=''){
   const source={...background(),focus:blind?'':focus};
   const jobs=jobDirectory();
+  if(activity)Object.assign(source,{like:[activity],practiceActivity:activity});
   const exact=!blind&&focus&&jobs.find(x=>x.name===focus||x.aliases.split('、').includes(focus));
   if(exact){source.reject=s.reject.filter(x=>x!==exact.name);source.trials=s.trials.filter(t=>t.id!=='R:'+exact.name)}
   const t=Practice.choose(source,boot.tasks,jobs);
-  trial={t,blind,focus,answers:[],hints:[],skip:[]};
+  trial=makeWork(t,blind,focus);
   if(!t){trial=null;message('已完成当前题库，可以回顾已做的体验。');return;}
   dirty=true;historyVersion++;lastPacket=null;go(2);
 }
+function swapTask(){
+    const {blind,focus}=trial;
+    const skip=[...trial.skip,trial.t.id];
+    const t=Practice.choose({...background(),focus:blind?'':focus,trials:[...s.trials,...skip.map(id=>({id}))]},boot.tasks,jobDirectory());
+    if(!t)return message('目前没有更多题目了。');
+    trial=makeWork(t,blind,focus,skip);
+    if(!blind&&!t.roles.includes(focus)){trial.focus='';message('该职业的专属场景已体验完，为你切换到相近工作场景。')}
+    touch();return go(2);
+
+}
+function makeWork(t,blind,focus,skip=[]){
+  return {t,blind,focus,work:true,skip,hints:[],answers:[],notes:[],sheets:[[],[],[]],inputs:['','','',''],enjoy:'',drain:'',feeling:'',marked:[]};
+}
+function hintIndices(data){
+  return Array.isArray(data)?[...new Set(data.filter(n=>Number.isInteger(n)&&n>=0&&n<4))]:[];
+}
+function markHelp(){
+  if(!trial||trial.answers.length>=(trial.work?W.count(trial.t):2))return;
+  if(!trial.hints.includes(trial.answers.length))trial.hints.push(trial.answers.length);
+  saveDraft();
+}
+function publicWork(){
+  const {t,answers,notes}=trial;
+  const {info,label,ask,metrics}=W.step(t,answers,notes);
+  return {info:info.map(redact),label,ask,...(metrics?{metrics}:{}),notes:notes.map(redact),answered:answers.map(redact)};
+}
+function submittedMaterials(t,answers){
+  const result=[];
+  for(let i=0;i<W.count(t);i++){
+    const step=W.step(t,answers.slice(0,i));
+    result.push(text(redact(step.info[i]),1600),text(redact(step.ask),700));
+  }
+  return result;
+}
+function workNote(t,hints,observed){
+  const help=hints.length?'查看过提示或顾问的环节 · '+hints.map(i=>W.labels(t)[i]).join('、'):'未使用页内提示。作品仍需实际核对。';
+  return help+(observed.length?' 表格核对 · '+observed.join('、'):'');
+}
+function savedSheets(t,sheets){
+  return [0,1,2].map(i=>{
+    const grid=W.grid(t.id,i);
+    if(!grid)return [];
+    return Array.from({length:grid[1].length*grid[2].length},(_,k)=>redact(text(sheets?.[i]?.[k],75)).trim());
+  });
+}
+function restoredWork(t,state){
+  const id=text(t.id),answer=text(t.answer,8200),hints=hintIndices(t.hints).filter(i=>i<W.count({id}));
+  const sheets=savedSheets({id},t.sheets);
+  // Only recompute observations for a sheet contained in the submitted work.
+  // Older journeys may carry free-form claims but no verifiable cells.
+  sheets.forEach((cells,i)=>{
+    const grid=W.worksheet(id,i,cells);
+    if(grid&&!redact(answer).includes(grid))sheets[i]=[];
+  });
+  const observed=W.observed(id,sheets);
+  let assignment=Array.isArray(t.assignment)?t.assignment.slice(0,8).map(v=>text(redact(text(v)),1600)):[];
+  if(assignment.length!==W.count({id})*2||!assignment.every(Boolean)){
+    const original=id&&Practice.choose({},boot.tasks,jobDirectory(state),id);
+    const proposal=answer.match(/(?:^|\n)试点方案 · ([\s\S]*?)\n回应质疑 · /);
+    assignment=original?.id===id?submittedMaterials(original,['',proposal?.[1]||'','']):[];
+    if(id==='T01'&&assignment.length&&!proposal)assignment[4]=W.packet({id}).change;
+  }
+  return {work:true,answer,assignment,sheets,observed,hints,note:workNote({id},hints,observed),
+    notes:strings(t.notes,8).map(redact),enjoy:text(t.enjoy,240),drain:text(t.drain,240),checks:strings(t.checks,3),
+    transfer:text(t.transfer,900),transferDraft:text(t.transferDraft,900),transferHelp:!!t.transferHelp};
+}
+function reviewEvidence(t){
+  const k=W.packet({id:t.id,prompt:t.task,observe:''});
+  return {assignment:t.assignment, ...(t.id==='T01'?{notes:t.notes,metrics:W.step(t,['','','']).metrics}:{}),
+    liked:t.enjoy,draining:t.drain,selfChecked:t.checks,verifiedCells:t.observed||[],helpedSteps:t.hints.map(i=>W.labels(t)[i]),
+    ...(t.transfer?{method:k.lesson,newTask:k.transfer,practice:t.transfer,askedCoach:t.transferHelp}:{})};
+}
+function deskSide(){
+  const {answers,t}=trial,labels=W.labels(t);
+  return `<h3>这次委托</h3><ol class="desk-list">${labels.concat('回看感受').map((x,i)=>
+    `<li class="${i===answers.length?'active':''}"><span>${i<answers.length?'✓':i+1}</span>${x}${trial.hints.includes(i)?' · 有提示':''}</li>`).join('')}</ol>
+    <div class="t-group">${act('pause','稍后继续')}${act('leaveWork','退出','bare')}</div>`;
+}
+function workInput(el,b){
+  if(!trial?.work&&el.id==='transferDraft'&&s.trials.at(-1)?.work){
+    s.trials.at(-1).transferDraft=el.value.slice(0,900);dirty=true;saveDraft();return true;
+  }
+  if(!trial?.work)return false;
+  if(b.sheetCell!=null){
+    const n=trial.answers.length,values=trial.sheets[n];
+    values[+b.sheetCell]=el.value.slice(0,75);
+    const p=$('workPreview');
+    if(p){p.textContent=W.checkSheet(trial.t.id,n,values);p.hidden=!p.textContent}
+  }else if(el.id==='draftWork'){
+    const n=trial.answers.length;
+    trial.inputs[n]=el.value.slice(0,1200);
+    const p=$('workPreview');
+    if(p){p.textContent=W.checkSheet(trial.t.id,n,trial.sheets[n])||W.preview(trial.t.id,n,el.value);p.hidden=!p.textContent}
+  }else if(b.feelField&&['enjoy','drain'].includes(b.feelField)){trial[b.feelField]=el.value.slice(0,240)}
+  else if(b.verify!=null){
+    const j=+b.verify;
+    trial.marked=trial.marked.filter(x=>x!==j);
+    if(el.checked)trial.marked.push(j);
+  }else return false;
+  dirty=true;saveDraft();return true;
+}
+function worksheetView(id,n){
+  const spec=W.grid(id,n);if(!spec)return '';
+  const [caption,cols,rows]=spec;
+  const values=trial.sheets[n];
+  return `<table class="work-grid"><thead><tr><th>${caption}</th>${cols.map(c=>'<th>'+esc(c)+'</th>').join('')}</tr></thead>
+    <tbody>${rows.map((row,r)=>`<tr><th scope="row">${row}</th>${cols.map((col,c)=>{
+      const pos=r*cols.length+c;
+      return `<td><input type="text" maxlength="75" aria-label="${esc(row+' '+col)}" data-sheet-cell="${pos}" value="${esc(values[pos])}"></td>`
+    }).join('')}</tr>`).join('')}</tbody></table>`;
+}
+function workDesk(){
+  const {t,answers,blind,focus,inputs,hints,notes}=trial,n=answers.length,r=W.step(t,answers,notes);
+  const pm=t.id==='T01',live=pm&&n===0;
+  const past=answers.map((x,i)=>`<div class="desk-old"><b>${esc(W.labels(t)[i])}</b><p>${esc(r.info[i])}</p><p class="draft-paper">${esc(x)}</p></div>`).join('');
+  const questions=notes.map(x=>`<p class="draft-paper">${esc(x)}</p>`).join('');
+  const history=`<details class="desk-history" ${n===1&&!pm?'open':''}><summary>委托和我的草稿</summary>${questions}${past}</details>`;
+  if(r.done){
+    const toggle=`<div class="tagset">${feelings.map((x,i)=>`<button data-act="repeat:${i}" aria-pressed="${trial.feeling===x}" class="${trial.feeling===x?'tag-on':''}">${esc(x)}</button>`).join('')}</div>`;
+    return `${title('03　/　回看感受','如果明天还要做，你愿意吗？')}
+      ${toggle}<div class="t-form">${[['enjoy','最投入的是哪一步？'],['drain','哪一步最想交给别人？']].map(([k,x])=>
+        `<label>${x}<input type="text" data-feel-field="${k}" maxlength="240" value="${esc(trial[k])}" placeholder="选填，具体到一个动作"></label>`).join('')}</div>
+      ${history}
+      ${trial.feeling?`<div class="t-title">回看作品，勾出你实际做到了的部分</div>
+      <p class="t-small">自查可跳过。${hints.length?'提示记录会保留。':'暂时不确定的先留空。'}</p>
+      ${W.checks(t).map((x,i)=>`<label class="desk-check"><input type="checkbox" data-verify="${i}" ${trial.marked.includes(i)?'checked':''}>${esc(x)}</label>`).join('')}
+      `:''}
+      <div class="end-row">${act('revise',trial.feeling?'按自查提示修改':'返回修改','bare')}${act('deliver','看看我的特点','go')}</div>`;
+  }
+  const stats=r.metrics?`<table class="evidence-grid"><thead><tr><th>日均</th><th>试点前</th><th>试点后</th></tr></thead><tbody>${r.metrics.map(row=>'<tr>'+row.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')}</tbody></table>`:'';
+  const worksheet=worksheetView(t.id,n);
+  const preview=W.checkSheet(t.id,n,trial.sheets[n])||W.preview(t.id,n,inputs[n]);
+  const heading=blind?'职业盲测':focus||'职业体验';
+  const read=`<div class="work-brief"><span class="t-eyebrow">${['模拟委托','补充材料','新情况','试点记录'][n]}</span><p>${esc(r.info[n])}</p>${stats}</div>`;
+  const button=live?'结束走访，汇总材料':n===0?'提交，查看补充材料':n===1?'提交初稿':pm&&n===2?'发送回复':'完成交付';
+  const placeholder=live?'直接写下问题，可以多次追问。':n===0?'用自己的话写。想不出来可以先看提示。':worksheet?'表格会一起提交。在这里补充说明，也可以直接写完整内容。':n===1?'在这里写第一版，先做到对方可以拿去用。':n===2?'写下你会交给对方的内容。':'直接写给校方。';
+  return `${title(heading+'　/　'+(n+1)+' / '+W.count(t),r.label)}
+    ${n?history:''}${n>1?`<div class="work-prior"><small>${esc(W.labels(t)[n-1])}</small><p>${esc(answers[n-1])}</p></div>`:''}${read}${live?questions:''}
+    <label class="work-question" for="draftWork">${esc(r.ask)}</label>
+    ${worksheet}<textarea id="draftWork" maxlength="1200" rows="${worksheet?2:n===0?3:4}" placeholder="${placeholder}">${esc(inputs[n])}</textarea>
+    <div class="draft-paper" id="workPreview" aria-live="polite" ${preview?'':'hidden'}>${esc(preview)}</div>
+    ${hints.includes(n)?`<div class="t-note">${esc(r.hint)}</div>`:''}
+    <div class="end-row"><div class="t-group">${!n?act('switchWork','换个场景','bare'):act('revise','改上一步','bare')}${!hints.includes(n)?act('hint','给点提示','bare'):''}</div>
+    <div class="t-group">${live?act('interview','发出提问',notes.length?'':'go'):''}${act('submitWork',button,live&&!notes.length?'':'go')}</div></div>`;
+}
+function portraitView(){
+  return `<div class="insights">${W.portrait(s).map(([k,v])=>line(k,v)).join('')}</div>`;
+}
+function debrief(last){
+  const k=W.packet({id:last.id,prompt:last.task,observe:''});
+  const warning=last.blind&&['不想再做','能做但有点累'].includes(last.feeling)?'让你累的是这个动作本身，还是当时的条件？换一个情境再试，先不急着排除整个职业。':Finder.conflict(s,last.focus||s.focus);
+  const previous=s.trials.slice(0,-1);
+  return `${title('03　/　我的发现','这份工作里，你喜欢哪一段？',last.task+' · '+last.feeling)}
+    ${portraitView()}
+    <details class="work-more"><summary>回看交付和提示记录</summary><p class="draft-paper">${esc(last.answer)}</p><p>${esc(last.note)}</p></details>
+    <details class="work-more" ${last.transferDraft?'open':''}><summary>学一招，换个场景再试</summary>
+      <p class="t-note">${esc(k.lesson)}</p><p>${esc(k.transfer)}</p>
+      ${last.transfer?`<p class="draft-paper">${esc(last.transfer)}</p><p>对照第一次的作品，哪一步这次能自己做了？</p>`:
+      `<textarea aria-label="换题练习" id="transferDraft" rows="4" maxlength="900" placeholder="用刚学的方法独立试一次">${esc(last.transferDraft)}</textarea>
+        <div class="t-group">${act('transfer','保留这份练习','go')}</div>`}</details>
+    ${warning?`<div class="t-note">${esc(warning)}</div>`:''}
+    <details class="work-more"><summary>揭晓相关职业</summary>${last.roles.map(name=>{
+      const j=jobDirectory().find(x=>x.name===name);
+      return j?`<p><b>${esc(name)}</b> · ${esc(j.work)}。也要面对${esc(j.drain)}。</p>`:'';
+    }).join('')}<p class="t-small">同一片段可能出现在多份工作中。这次只体验了其中一部分。</p></details>
+    ${previous.length?`<details class="work-more"><summary>对照之前的体验</summary>${list(previous.map(x=>x.task+' · '+x.feeling+'。'+x.reflection))}</details>`:''}
+    ${last.blind?`<details class="work-more"><summary>只挑喜欢的环节，再试一份工作</summary>
+        <div class="t-group">${events.map(([label],i)=>act('contrast:'+i,label)).join('')}</div></details>`:''}
+    <div class="t-group">${act('blind','再试一份委托','go')}${act('explicit','指定职业')}${online?act('reflect','请顾问看作品'):''}</div>
+    ${footer('结合现实看方向')}`;
+}
+function commitWork(){
+  const {t,answers,hints,blind,focus,feeling,enjoy,drain,marked}=trial;
+  if(!feeling)return message('先选一个最接近的感受，或退出这次体验。');
+  const labels=W.labels(t),checks=W.checks(t).filter((_,i)=>marked.includes(i));
+  const answer=answers.map((x,i)=>labels[i]+' · '+x).join('\n');
+  const reflection=[enjoy&&'愿意多做 · '+enjoy,drain&&'想少做 · '+drain].filter(Boolean).join('。');
+  const sheets=savedSheets(t,trial.sheets),observed=W.observed(t.id,sheets);
+  const note=workNote(t,hints,observed),assignment=submittedMaterials(t,answers);
+  s.trials.push({id:t.id,task:t.task,skills:t.skills,work:true,answer,reflection,feeling,observed,checks,hints,blind,focus,
+    assignment,sheets,notes:trial.notes.map(redact),
+    enjoy:enjoy.trim(),drain:drain.trim(),note,next:W.packet(t).transfer,roles:t.roles.slice(),transfer:'',transferDraft:'',transferHelp:false});
+  trial=null;complete(2);touch();go(2);
+}
+function workAction(a,i){
+  if(a==='transfer'){
+    const last=s.trials.at(-1);
+    if(!last?.work||last.transfer)return true;
+    const response=text($('transferDraft').value,900);
+    if(!response)message('先留下你的练习内容。');
+    else{last.transfer=response;last.transferDraft='';touch();go(2,false);message('已保存。回到作品看看这次能自己做到什么。')}
+    return true;
+  }
+  if(!trial?.work)return false;
+  const {t,inputs,answers,notes}=trial,n=answers.length;
+  if(a==='switchWork'||a==='leaveWork'){
+    const change=a==='switchWork';
+    if(!answers.length&&!inputs.some(Boolean)&&!notes.length){
+      if(change){swapTask();return true}
+
+      trial=null;touch();go(2);return true;
+    }
+    contents('保留这次草稿吗？',`<p>可以暂停后继续。放弃后，这次未完成的作品将不会保存。</p><div class="t-group">${act('close','继续做','go')}${act('pause','暂时离开')}${act(change?'swap':'leave','放弃草稿','bare')}</div>`);
+    return true;
+  }
+  if(a==='revise'&&n){
+    const sawChecks=!!trial.feeling;
+    answers.pop();trial.marked=[];trial.feeling='';
+    if(sawChecks)markHelp();
+    touch();go(2);return true;
+  }
+  if(a==='interview'||a==='submitWork'){
+    const prose=text($('draftWork').value,1200),live=t.id==='T01'&&!n;
+    const grid=W.worksheet(t.id,n,trial.sheets[n]);
+    const value=[grid,prose].filter(Boolean).join('\n');
+    if(!value&&!(live&&notes.length)){message('写一句你的做法就好，也可以看提示。');return true}
+    if(a==='interview'){
+      if(!live||!value){message('请先写下新的问题。');return true}
+      if(notes.length>=8){message('已记录八轮走访，可以汇总材料了。');return true}
+      if(value.length>240){message('这次提问请控制在 240 字内，方便逐个核实。');return true}
+      notes.push('你问「'+value+'」\n'+W.askLunch(value));
+      inputs[0]='';touch();go(2,false);return true;
+    }
+    if(live&&notes.length&&value.length>240){message('本轮单次补充最多 240 字。');return true}
+    if(live&&value&&notes.length>=8){message('走访已记录八轮。请清空输入框后汇总材料。');return true}
+    const delivered=live?[...notes.map(x=>x.split('」\n')[0].slice(3)),value].filter(Boolean).join('\n').slice(0,2200):value;
+    inputs[n]=prose;answers.push(delivered);touch();go(2);return true;
+  }
+  if(a==='repeat'){trial.feeling=feelings[i];saveDraft();go(2,false);return true}
+  if(a==='deliver'&&n===W.count(t)){commitWork();return true}
+  return false;
+}
+
 function practicePage(){
+  if(trial?.work)return workDesk();
   const last=s.trials.at(-1);
   if(!trial){
+    if(last?.work)return debrief(last);
     const count=s.mode==='轻量版'?1:2;
-    return `${title('03　/　工作现场',last?'刚才，你经历了什么？':'做两次选择，试一段工作',last?'先看你的选择，也可以换一题验证。':'盲测先隐藏职业名。你可以选方案或提出自己的做法，最后再看它对应哪些工作。')}
+    return `${title('03　/　工作现场',last?'刚才，你经历了什么？':'先做一次，再看职业名称',last?'先看你的选择，也可以换一题验证。':'先接一份模拟委托，亲手交一版，再处理临时变化。写下感受后揭晓相关岗位。')}
      ${last?`<div class="practiceInfo"><div class="t-eyebrow">${esc(last.task)} · ${esc(last.feeling)}</div>
         <p>${esc(last.note)}</p><div class="t-divider"></div><small>相关岗位</small><h3>${esc(last.roles.join('、'))}</h3><p class="t-small">${esc(last.next)}</p></div>
         <details><summary>查看这次的决定</summary><p>${esc(last.answer)}</p><p class="t-small">${esc(last.reflection)}</p></details>`:''}
@@ -197,11 +458,23 @@ function importedExclusions(state=s){
   const changes={...state,
     background:matchesProfile(state.background,old)?'':state.background,
     goal:state.goal===text(old.summary)?'':state.goal};
-  return Finder.preferences(changes,jobDirectory(state)).excluded;
+  const result=Finder.preferences(changes,jobDirectory(state)).excluded;
+  for(const j of old.jobs)if(Finder.conflict(state,j.name))result.add(j.name);
+  return result;
+}
+function reconsiderMajor(state){
+  const old=state.imported;
+  if(!old||!studentStage(old)||!old.jobs.length)return false;
+  const prior=splitProfile(old);
+  if(state.major===(prior.major||'')&&state.intent===(prior.intent||''))return false;
+  // Refresh only provisional offline suggestions, never a custom route or assessment.
+  return old.sources?.some(x=>x.includes('内置工作任务档案生成'))&&
+    old.jobs.every(j=>j.gate==='unknown'&&j.trust==='初步'&&j.scores.every(x=>x===null))&&
+    !old.routes?.some(r=>!r.name.startsWith('试做 · '))&&!old.money?.some(m=>m.route!=null);
 }
 function picks(state=s){
   const rows=Finder.pick(background(state),directory);
-  if(!state.imported)return rows;
+  if(!state.imported||reconsiderMajor(state))return rows;
   const jobs=jobDirectory(state);
   const excluded=importedExclusions(state);
   const prior=state.imported.jobs.filter(j=>!excluded.has(j.name)).map(j=>({
@@ -211,17 +484,23 @@ function picks(state=s){
 }
 function compare(){
   const items=picks();
+  const blocked=jobDirectory().map((j,i)=>s.checks[j.name]?.gate==='blocked'?act('reviewGate:'+i,j.name):'').filter(Boolean);
+  const check=Finder.conflict(s,s.focus);
   const typed=!!(s.background||s.goal||s.skills||s.major)&&!s.like.length&&!s.trials.length;
   const unmatched=typed&&items.every(j=>!j.matched&&!s.imported?.jobs.some(x=>x.name===j.name));
-  return `${title('04　/　换个角度','哪种日常值得留下？','比较真实任务和容易消耗你的部分。这些是探索方向，随时可以换。')}
+  return `${title('04　/　换个角度','哪种日常值得留下？','这里是值得试的方向。对照入门要求和反复要做的事，再决定能不能接受。')}
+    ${check?`<p class="t-note">${esc(check)}</p>`:''}
+    <div class="t-form">${field('limits','哪些现实条件不能妥协？','如工作地点、最低收入、能否出差。可留空。')}</div>
+    <p class="t-small">在「核对条件」里记录具体依据，标为不符的岗位会移出候选。</p>
+    ${blocked.length?`<details class="work-more"><summary>重新核对已受限的方向</summary><div class="t-group">${blocked.join('')}</div></details>`:''}
     ${unmatched?'<div class="t-note">内置 224 张常用岗位卡暂未直接命中你填写的细分方向，下方先提供跨领域对照。可点「另找一个方向」，或在手册页检索 1,687 项完整职业索引。</div>':''}
-    ${items.map((j,i)=>`<article class="role"><div class="t-head"><h3>${esc(j.name)}</h3><span class="t-eyebrow">${s.focus===j.name?'已选作目标':esc(j.sector)}</span></div><p>${esc(j.work)}。</p><small class="t-small">${esc(j.reason)} 需留意${esc(j.drain)}。</small><div class="t-group">${act('set:'+i,s.focus===j.name?'取消目标':'设为目标',s.focus===j.name?'go':'')}${act('test:'+i,'试做')}${act('rate:'+i,s.ratings[j.name]?'修改自评':'我来评价')}${act('drop:'+i,'换掉','bare')}</div></article>`).join('')}
+    ${items.map((j,i)=>`<article class="role"><div class="t-head"><h3>${esc(j.name)}</h3><span class="t-eyebrow">${s.focus===j.name?'已选作目标':esc(j.sector)}</span></div><p>${esc(j.work)}。</p><small class="t-small">${esc(j.reason)} 需留意${esc(j.drain)}。</small><div class="t-group">${act('set:'+i,s.focus===j.name?'取消目标':'设为目标',s.focus===j.name?'go':'')}${act('test:'+i,'试做')}${act('rate:'+i,s.ratings[j.name]?'修改自评':'核对条件')}${act('drop:'+i,'换掉','bare')}</div></article>`).join('')}
     <div class="t-group">${act('explicit','另找一个方向')}${s.reject.length?act('undo','恢复上个方向'):''}</div>${footer('定个小计划')}`;
 }
 function activeFocus(state){
   if(!state.focus)return '';
   const {reject,negative}=Finder.preferences(state,jobDirectory(state));
-  return reject.has(state.focus)||Finder.hasTerm(negative,state.focus)?'':state.focus;
+  return Finder.conflict(state,state.focus)||reject.has(state.focus)||Finder.hasTerm(negative,state.focus)?'':state.focus;
 }
 function targetLabel(){
   const focus=activeFocus(s);
@@ -290,7 +569,8 @@ function mergeImported(plan){
   const original=s.imported;
   if(!original)return;
   const rejected=importedExclusions();
-  const kept=original.jobs.filter(j=>!rejected.has(j.name)).map(job=>{
+  const reconsider=reconsiderMajor(s);
+  const kept=original.jobs.filter(j=>!reconsider&&!rejected.has(j.name)).map(job=>{
     const j={...job,scores:job.scores.slice()};
     if(s.ratings[j.name])j.scores.splice(0,3,...s.ratings[j.name]);
     if(j.near?.some(name=>rejected.has(name)))j.near=j.near.filter(name=>!rejected.has(name));
@@ -300,10 +580,11 @@ function mergeImported(plan){
   const dropped=kept.length!==original.jobs.length;
   const outcome=plan.jobs.filter(j=>!kept.some(x=>x.name===j.name)&&!rejected.has(j.name));
   plan.jobs=kept.length?[...kept,...outcome.filter(j=>dropped||s.trials.length||j.name===s.focus||s.ratings[j.name]||preview?.jobs.some(x=>x.name===j.name))]:outcome;
+  const prior=splitProfile(original);
   const unchangedBackground=matchesProfile(s.background,original);
   // A paused report's summary may mention jobs without expressing a preference.
   const paused=original.hold&&!original.jobs.length&&unchangedBackground&&s.goal===text(original.summary)&&
-    !s.focus&&!s.like.length&&!s.skills&&!s.major&&!s.trials.length&&!Object.keys(s.ratings).length&&!preview?.jobs.length;
+    !s.focus&&!s.like.length&&!s.skills&&s.major===(prior.major||'')&&s.intent===(prior.intent||'')&&!s.trials.length&&!Object.keys(s.ratings).length&&!preview?.jobs.length;
   if(paused){
     plan.title=original.title;plan.summary=original.summary;
     for(const k of ['jobs','routes','questions','actions','sources'])plan[k]=[];
@@ -318,13 +599,16 @@ function mergeImported(plan){
   // Keep the original evidence separate from the editable shorthand fields.
   const additions=plan.profile.filter(line=>!(unchangedBackground&&line.startsWith('学习或工作背景 · '))&&
     !(s.goal===text(original.summary)&&line.startsWith('当前目标 · ')));
-  plan.profile=[...new Set([...(original.profile||[]),...additions])];
+  plan.profile=[...new Set([...prior.lines,...additions])];
   plan.trials=[...(original.trials||[]),...plan.trials];
   for(const key of ['questions','actions','actionHistory','sources']){
-    if(original[key]?.length)plan[key]=original[key].slice();
+    if(original[key]?.length){
+      if(dropped&&['questions','actions'].includes(key))continue;
+      plan[key]=original[key].slice();
+    }
   }
   const {routes,money}=importedScenarios(rejected);
-  if(routes?.length)plan.routes=routes;
+  if(!reconsider&&routes?.length)plan.routes=routes;
   if(money)plan.money=money;
   if(original.baseline!=null)plan.baseline=original.baseline;
 }
@@ -370,7 +654,7 @@ function doc(){
   mergeImported(plan);
   for(const j of plan.jobs){
     const c=s.checks[j.name];
-    if(!c?.memo)continue;
+    if(!c?.memo||Finder.conflict(s,j.name))continue;
     j.gate=c.gate;
     j.scores.splice(3,9,...c.values);
     if(c.imported)continue;
@@ -383,7 +667,7 @@ function doc(){
   plan.history=s.recap.slice();plan.completed=s.completed.slice();
   if(s.weights)plan.weights=s.weights;
   if(preview){
-    const suggested=preview.jobs.map(j=>j.name).filter(name=>plan.jobs.some(j=>j.name===name)&&!state.reject.includes(name));
+    const suggested=preview.jobs.map(j=>j.name).filter(name=>!Finder.conflict(state,name)&&plan.jobs.some(j=>j.name===name)&&!state.reject.includes(name));
     plan.jobs=plan.jobs.map(j=>{
       const a=preview.jobs.find(x=>x.name===j.name);
       return a?{...j,why:a.why||j.why,gap:a.gap||j.gap,try:a.try||j.try}:j;
@@ -405,11 +689,16 @@ function doc(){
     }
     plan.sources.unshift('包含 '+preview.provider+' 根据你提交的摘要给出的建议，仍需实践验证。');
   }
+  if(s.trials.some(t=>t.work)||s.evidence||s.tiring){
+    plan.profile=[...W.portrait(s).map(([k,v])=>redact(k+' · '+v)),...plan.profile];
+  }
+  if(s.limits.trim())plan.profile.push('现实底线 · '+redact(s.limits));
   return C.validate(C.withHours(plan,state.hours));
 }
 function background(state=s){
-  const student=['在校探索','应届求职'].includes(state.stage);
-  return {...state,goal:currentField(state,'goal'),background:[currentField(state,'background'),student?state.major:'',student?state.intent:''].filter(Boolean).join('，')};
+  const student=studentStage(state);
+  return {...state,goal:currentField(state,'goal'),background:currentField(state,'background'),major:student?state.major:'',intent:student?state.intent:'',
+    skills:[state.skills,state.evidence].filter(Boolean).join('。')};
 }
 function viewJournal(importing=false){
   if(sheet.open)sheet.close();if(coach.open)coach.close();
@@ -509,7 +798,13 @@ function safeState(data){
     if(j.gate!=='unknown'||values.some(x=>x!==null)||j.evidence?.length)
       next.checks[j.name]={values,gate:j.gate,memo:text(j.evidence?.[0]||j.why,500),imported:true};
   }
-  for(const k of ['background','goal','skills','notes','major','intent','focus'])next[k]=text(data[k]);
+  for(const k of ['background','goal','skills','notes','major','intent','focus','evidence','tiring','limits'])next[k]=text(data[k]);
+  if(next.imported&&next.background&&next.background===text(fullProfile(next.imported).replace(/。{2,}/g,'。'))){
+    // Migrate journeys saved by versions that flattened the entire profile.
+    const prior=splitProfile(next.imported);
+    next.background=text(prior.background);
+    for(const [,key] of profileFields)if(!next[key]&&prior[key])next[key]=prior[key];
+  }
   if(modes.includes(data.mode))next.mode=data.mode;
   if(Object.hasOwn(C.stages,text(data.stage))) next.stage=data.stage;
   for(const k of ['like','dislike'])next[k]=events.map(e=>e[0]).filter(a=>strings(data[k]).includes(a));
@@ -533,7 +828,8 @@ function safeState(data){
   if(Array.isArray(data.trials)){
     next.trials=data.trials.slice(-100).filter(t=>t&&typeof t.task==='string').map(t=>({
       ...Object.fromEntries(['id','task','skills','answer','reflection','note','next','feeling','focus'].map(k=>[k,text(t[k])])),
-      roles:strings(t.roles),hints:Array.isArray(t.hints)?t.hints.filter(n=>n===0||n===1):[],blind:!!t.blind
+      roles:strings(t.roles),hints:hintIndices(t.hints),blind:!!t.blind,
+      ...(t.work?restoredWork(t,next):{})
     }));
   }
   return next;
@@ -566,7 +862,15 @@ function receive(data,fromDraft=false){
       const skip=strings(pending.skip,80);
       const staged={...background(),focus:blind?'':focus,trials:[...s.trials.filter(x=>x.id!==pending.id),...skip.map(id=>({id}))]};
       const t=Practice.choose(staged,boot.tasks,jobDirectory(),pending.id);
-      if(t&&(!pending.id||t.id===pending.id))trial={t,blind,focus,skip,hints:Array.isArray(pending.hints)?pending.hints.filter(h=>h===0||h===1):[],answers:strings(pending.answers,2)};
+      if(t&&(!pending.id||t.id===pending.id))trial={t,blind,focus,skip,hints:hintIndices(pending.hints),answers:strings(pending.answers,2)};
+      if(trial&&pending.work){
+        const answers=Array.isArray(pending.answers)?pending.answers.slice(0,W.count(t)).map(x=>text(x,2200)):[];
+        if(answers.every(Boolean))trial={...makeWork(t,blind,focus,skip),answers,hints:hintIndices(pending.hints),
+          sheets:[0,1,2].map(i=>Array.from({length:8},(_,k)=>text(pending.sheets?.[i]?.[k],75))),
+          inputs:Array.from({length:4},(_,i)=>typeof pending.inputs?.[i]==='string'?pending.inputs[i].slice(0,1200):''),
+          notes:strings(pending.notes,8),enjoy:text(pending.enjoy,240),drain:text(pending.drain,240),
+          marked:hintIndices(pending.marked).filter(i=>i<3),feeling:feelings.includes(pending.feeling)?pending.feeling:''};
+      }
     }
     dirty=fromDraft&&data.dirty===true;
     avoid=fromDraft&&data.avoid===true;
@@ -575,8 +879,9 @@ function receive(data,fromDraft=false){
     if(existing&&!trial&&!fromDraft){contents('上次的旅程已载入',`<p>可以继续探索，也可以直接查看已保存的手册。</p><div class="t-group">${act('close','继续探索')}${act('journal','查看手册','go')}</div>`)}
   }else{
     const imported=safeReport(data);
+    const {background,major,intent,limits}=splitProfile(imported);
     const next=safeState({stage:imported.stage,mode:imported.mode,hours:imported.hours,weights:imported.weights,
-      background:profileText(imported),goal:imported.summary,recap:imported.history,
+      background,major,intent,limits,goal:imported.summary,recap:imported.history,
       completed:imported.completed,progress:[0,1],imported});
     clearSession();s=next;savedReport=next.imported;viewJournal(true);
   }
@@ -596,7 +901,7 @@ function ratingOptions(labels,value){
 function checkInputs(j){
   const old=s.checks[j.name]||{memo:'',gate:'unknown',values:[]};
   const gateChoices=[['unknown','条件还没核实'],['open','已对照，能直接尝试'],['bridge','需先补齐可改善的条件'],['blocked','资格或个人底线不符']];
-  return `<details><summary>有实际岗位说明？补充对照依据</summary>
+  return `<details open><summary>对照现实底线和具体岗位</summary>${s.limits?`<p class="t-note">${esc(s.limits)}</p>`:''}
     <p class="t-small">选填。只有写下可核对的依据才使用这部分自评。未知项留空，不凭兴趣推断能力。</p>
     <label>岗位要求和你的经历<textarea id="evidenceInput" maxlength="500" rows="3" placeholder="只写脱敏的关键要求、相关项目和差距">${esc(old.memo)}</textarea></label>
     <label>当前门槛<select id="gateInput">${gateChoices.map(([k,label])=>`<option value="${k}" ${old.gate===k?'selected':''}>${label}</option>`).join('')}</select></label>
@@ -632,13 +937,13 @@ function rejectDialog(name){
 }
 function openManage(){
   const status=draftStore?'草稿仅在本标签页暂存。关闭标签页或更换服务前，请保存旅程。':'当前无法暂存草稿。刷新或关闭前，请保存旅程。';
-  contents('我的进度',`<p>${status}进度文件包含访谈摘要与试做记录，不含顾问聊天原文。</p>
+  contents('我的进度',`<p>${status}进度文件包含访谈摘要、草稿与试做记录，不含顾问聊天原文。</p>
     <div class="t-group">${act('export','保存旅程','go')}${act('import','载入档案')}${act('reset','重新开始')}</div>
     <div class="t-divider"></div><p class="t-small">${online?'当前顾问 · '+esc(boot.provider):'当前为离线模式'}</p>${act('help','模型连接与隐私')}`);
 }
 function modelHelp(){
   contents('模型连接与隐私',`<p>${online?'当前顾问使用 '+esc(boot.provider)+'。':'你打开的是离线 HTML。可继续体验、生成手册。要实时问答，请用技能包的本机启动器。'}</p>
-    <p>${isDoubao?'本机服务按需启动豆包 CLI。每次发送后进程退出，当前页面用会话编号续聊。豆包可能在账号里保留对话。清除本页对话会断开续接，不删除豆包内的历史。':'本机服务按当前配置处理问题，模型通常在云端，使用账号额度。'}点击发送或分析后，才提交本页摘要、问题和最近几轮对话。</p>
+    <p>${isDoubao?'本机服务按需启动豆包 CLI。每次发送后进程退出，当前页面用会话编号续聊。豆包可能在账号里保留对话。清除本页对话会断开续接，不删除豆包内的历史。':'本机服务按当前配置处理问题，模型通常在云端，使用账号额度。'}点击发送或分析后，才提交本页摘要、作品、问题和最近几轮对话。</p>
     <p>自己的模型可以用兼容 Chat Completions 的服务，在启动前配置 COMPASS_BASE_URL、COMPASS_MODEL 和可选的 COMPASS_API_KEY。密钥只交给本机服务，勿粘到页面。</p><p class="t-small">切换前保存旅程，重开后载入。进度和报告是明文文件，分享前请检查内容。</p>`);
 }
 
@@ -647,12 +952,13 @@ let lastPacket=null,draft=null;
 function localGuide(){
   coach.close();
   if(trial){
+    if(trial.work){markHelp();return go(2,false)}
     const r=Practice.round(trial.t,Math.min(trial.answers.length,1),trial.answers[0]);
     contents('本地提示',`<p>${esc(trial.answers.length===2?'回想你最想亲自完成的是哪一步，哪些环节会让你觉得累。':r.hint)}</p>${act('page:2','继续这次体验','go')}`);
     return;
   }
   const state=background(),report=Finder.report(state,directory),last=s.trials.at(-1);
-  const paths=report.hold?[]:report.jobs.filter(j=>s.checks[j.name]?.gate!=='blocked').slice(0,2);
+  const paths=report.hold?[]:report.jobs.filter(j=>s.checks[j.name]?.gate!=='blocked'&&!Finder.conflict(s,j.name)).slice(0,2);
   const focus=last?('你在「'+last.task+'」里选了「'+last.feeling+'」。'+last.note):
     s.like.length?('你更愿意做'+s.like.slice(0,3).join('、')+'。先选一项任务，记录自己能独立完成的部分。'):
     state.background||state.skills?'从最近的项目里选一次你主动做的改动。你怎样发现问题，又是怎么知道它起作用的？':'先选两件你愿意主动尝试的事，再看它们与哪些工作有关。';
@@ -665,7 +971,7 @@ function redact(value){
 }
 function recentTrials(state){
   const recent=state.trials.slice(-4).map(t=>({
-    task:t.task,decision:t.answer,feeling:t.feeling,reflection:t.reflection,usedHints:t.hints?.length||0
+    task:t.task,decision:t.answer,feeling:t.feeling,reflection:t.reflection,usedHints:t.hints?.length||0,...(t.work?reviewEvidence(t):{})
   }));
   if(recent.length===4)return recent;
   const imported=(state.imported?.trials||[]).slice(recent.length-4)
@@ -674,6 +980,7 @@ function recentTrials(state){
 }
 function contextForCoach(){
   if(trial?.blind){
+    if(trial.work)return {blind:true,step:'职业盲测',current:publicWork()};
     const r=Practice.round(trial.t,Math.min(trial.answers.length,1),trial.answers[0]);
     return {blind:true,step:'职业盲测',current:{scene:r.scene,ask:r.ask,choices:r.options,answered:trial.answers.map(redact)}};
   }
@@ -682,22 +989,24 @@ function contextForCoach(){
   const data={
     step:names[step]||'地图',stage:v.stage,mode:v.mode,background:v.background,goal:v.goal,skills:v.skills,notes:v.notes,
     like:v.like,dislike:v.dislike,priority:v.priority,focus:activeFocus(v),reject:v.reject.slice(-12),weeklyHours:v.hours,
-    trials:recentTrials(v),
+    trials:recentTrials(v),major:v.major,intent:v.intent,tiring:v.tiring,limits:v.limits,
     changes:v.recap.slice(-3),blind:!!trial?.blind
   };
-  if(trial){
+  if(trial?.work)data.current=publicWork();
+  else if(trial){
     const r=Practice.round(trial.t,Math.min(trial.answers.length,1),trial.answers[0]);
     data.current={scene:r.scene,ask:r.ask,choices:r.options,answered:trial.answers};
   }
   if(!data.blind){
-    data.candidates=picks().filter(j=>v.checks[j.name]?.gate!=='blocked').map(j=>({name:j.name,duties:j.work,drain:j.drain,reason:j.reason,ratings:v.ratings[j.name],evidence:v.checks[j.name]}));
+    data.conflicts=picks().map(j=>Finder.conflict(v,j.name)).filter(Boolean);
+    data.candidates=picks().filter(j=>v.checks[j.name]?.gate!=='blocked'&&!Finder.conflict(v,j.name)).map(j=>({name:j.name,duties:j.work,drain:j.drain,reason:j.reason,ratings:v.ratings[j.name],evidence:v.checks[j.name]}));
     const detail=C.withHours(savedReport||preview,v.hours);
     if(detail)data.lastOverview={summary:detail.summary,options:detail.jobs.map(j=>j.name),actions:detail.actions};
   }
   return JSON.parse(JSON.stringify(data,(k,v)=>typeof v==='string'?redact(v):v));
 }
 function adviceMatcher(candidates,state){
-  const allowed=new Set(candidates.map(j=>j.name));
+  const allowed=new Set(candidates.filter(j=>!Finder.conflict(state,j.name)&&state.checks[j.name]?.gate!=='blocked').map(j=>j.name));
   const key=name=>name.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
   // Include unavailable roles when disambiguating aliases. A blocked title
   // must never fall through to a shorter, still-eligible occupation.
@@ -753,7 +1062,7 @@ function openCoach(mode='ask',question=''){
   const analyzing=mode==='report';
   if(!question)question=mode==='reflect'?'从刚才的选择里，你发现了什么值得验证的优势？':analyzing?'请把这些选择和经历整理成一份有取舍的职业建议。':'';
   coach.innerHTML=`<div class="t-head"><h2>${isDoubao?'豆包职业顾问':'AI 职业顾问'}</h2>${act('hideCoach','收起','bare')}</div>
-    <div class="t-small">${esc(boot.provider)} · ${trial?.blind?'盲测独立对话，仅提交情境、选择和本题对话。':'发送会提交本页摘要、问题和近期对话。'}${isDoubao?'由豆包处理，使用账号额度，对话可能保存至豆包。':'可能使用云端模型及账号额度。'}请先检查隐私。</div>
+    <div class="t-small">${esc(boot.provider)} · ${trial?.blind?'盲测独立对话，仅提交已展示材料、已交作品和本题对话。':'发送会提交本页摘要、近期作品、问题和对话。'}${isDoubao?'由豆包处理，使用账号额度，对话可能保存至豆包。':'可能使用云端模型及账号额度。'}请先检查隐私。</div>
     ${isDoubao&&boot.canBind&&!trial?.blind&&!thread.started?'<label id="bindBox" class="t-small"><input type="checkbox" id="bindThread"> 接着启动时指定的豆包对话聊（可使用原会话上下文）</label>':''}
     <div class="t-row"><details><summary>查看将发送的资料</summary><pre id="outgoing"></pre></details><button class="bare" id="connectionCheck">检查本机连接</button></div>
     <div class="t-small" id="checkResult" role="status" hidden></div>
@@ -824,6 +1133,8 @@ async function send(){
   if(!question){$('askText').focus();return}
   draft={mode:sessionMode,question:$('askText').value};
   const ctrl=new AbortController(),ctx=contextForCoach(),ver=historyVersion,mode=sessionMode,history=historyForRequest();
+  const activeWork=trial?.work?trial:null,activeTurn=activeWork?.answers.length;
+  const transferWork=!trial&&step===2&&mode==='ask'&&$('transferDraft')?.closest('details')?.open?s.trials.at(-1):null;
   const entry={role:'user',text:question};
   records.push(entry);$('askText').value='';lastPacket=null;
   busy=ctrl;drawMessages();
@@ -841,7 +1152,11 @@ async function send(){
       const stale=ver!==historyVersion;
       lastPacket={version:ver,packet};
       records.push({role:'assistant',text:[packet.summary,...packet.jobs.map(j=>j.name+' · '+j.why),packet.question,stale?'选择已更新。请重新分析当前资料。':''].filter(Boolean).join('\n\n')});
-    }else records.push({role:'assistant',text:text(result.text,6500)});
+    }else{
+      if(activeWork&&trial===activeWork&&trial.answers.length===activeTurn)markHelp();
+      else if(transferWork?.work&&transferWork===s.trials.at(-1)&&!transferWork.transfer){transferWork.transferHelp=true;saveDraft()}
+      records.push({role:'assistant',text:text(result.text,6500)});
+    }
     draft=null;sessionMode='ask';
     if(!coach.open)message('顾问已回复，点「AI 顾问」查看。');
   }catch(e){
@@ -853,6 +1168,7 @@ async function send(){
 }
 function manageInput(e){
   const el=e.target,b=el.dataset;
+  if(workInput(el,b))return;
   if(b.bind){
     s[b.bind]=el.value;touch();refreshPortrait();
     if(step===4){$('planFocus').textContent=targetLabel();updateBudget()}
@@ -870,6 +1186,7 @@ function onAction(e){
   }
   if(a==='skipTrial'){trial=null;touch();return go(3)}
   if(a==='page')return go(i);
+  if(trial&&['blind','tryJob','test','seed','contrast'].includes(a))return go(2);
   if(a==='close')return sheet.close();
   if(a==='manage')return openManage();
   if(a==='localGuide')return localGuide();
@@ -893,7 +1210,7 @@ function onAction(e){
   if(a==='mode'){s.mode=modes[i];touch();return go(-1,false)}
   if(a==='next'){
     complete(step);
-    if(step===2&&trial){trial=null;touch()}
+    if(step===2&&trial)return go(2);
     return go(step+1);
   }
   if(a==='stage'){s.stage=Object.keys(C.stages)[i];delete s.weights;touch();return go(0,false)}
@@ -906,10 +1223,17 @@ function onAction(e){
   }
   if(a==='priority'){toggle(s.priority,priorities[i]);touch();return go(1,false)}
   if(a==='up'||a==='down')return reorderList(i,i+(a==='up'?-1:1));
+  if(workAction(a,i))return;
+  if(a==='contrast'&&!trial&&events[i]){
+    const label=events[i][0];
+    s.dislike=s.dislike.filter(x=>x!==label);
+    if(!s.like.includes(label))s.like.push(label);
+    touch();return freshPractice(true,'',label);
+  }
   if(a==='blind')return freshPractice(true);
   if(a==='explicit')return explicit();
   if(a==='tryJob')return freshPractice(false,jobDirectory()[i].name);
-  if(a==='hint'){trial.hints.push(trial.answers.length);return go(2,false)}
+  if(a==='hint'){markHelp();return go(2,false)}
   if(a==='choice'||a==='custom'){
     const choice=a==='choice'?Practice.round(trial.t,trial.answers.length,trial.answers[0]).options[i]:text($('free')?.value,700);
     if(!choice)return message('请写下你的想法，或选择上方一个做法。');
@@ -917,27 +1241,21 @@ function onAction(e){
   }
   if(a==='prevanswer'){trial.answers.pop();touch();return go(2)}
   if(a==='feel')return finishPractice(i);
-  if(a==='swap'){
-    const {blind,focus}=trial;
-    const skip=[...trial.skip,trial.t.id];
-    const t=Practice.choose({...background(),focus:blind?'':focus,trials:[...s.trials,...skip.map(id=>({id}))]},boot.tasks,jobDirectory());
-    if(!t)return message('目前没有更多题目了。');
-    trial={t,blind,focus,answers:[],hints:[],skip};
-    if(!blind&&!t.roles.includes(focus))message('该职业的专属场景已体验完，为你切换到相近工作场景。');
-    touch();return go(2);
-  }
+  if(a==='swap')return swapTask();
   if(a==='pause')return go(-1);
   if(a==='leave'){trial=null;touch();return go(2)}
   if(a==='set'){const x=picks()[i].name;s.focus=s.focus===x?'':x;touch();return go(3,false)}
   if(a==='drop')return rejectDialog(picks()[i].name);
   if(a==='undo'){s.reject.pop();touch();return go(3,false)}
   if(a==='test')return freshPractice(false,picks()[i].name);
+  if(a==='reviewGate')return rateJob(jobDirectory()[i]);
   if(a==='rate')return rateJob(picks()[i]);
   if(a==='applyRating'){
     const name=jobDirectory()[i].name;
     const memo=text($('evidenceInput').value,500),gate=$('gateInput').value;
     const values=Array.from({length:9},(_,k)=>$('ev'+k).value===''?null:+$('ev'+k).value);
     const old=s.checks[name];
+    if(gate!=='unknown'&&!memo){$('evidenceInput').focus?.();$('evidenceInput').placeholder='请先写下判断依据，方便以后重查。';return}
     if(!memo)delete s.checks[name];
     else if(memo!==old?.memo||gate!==old.gate||values.some((x,k)=>x!==old.values[k]))s.checks[name]={memo:redact(memo),gate,values};
     s.ratings[name]=[0,1,2].map(k=>$('r'+k).value===''?null:+$('r'+k).value);

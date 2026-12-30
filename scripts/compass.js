@@ -24,7 +24,7 @@ function compile(p){
   return template().replace(/@@(ENGINE|UI|STATE|HERO|WORK|DIRECTORY|INDEX)@@/g,(_,key)=>subs[key]);
 }
 function search(db,terms,n) {
-  if(!['profiles','tasks','occupations'].includes(db))throw Error('可检索 profiles、tasks 或 occupations');
+  if(!['profiles','tasks','work','occupations'].includes(db))throw Error('可检索 profiles、tasks、work 或 occupations');
   const [header,...lines]=read(path.join(assets,'data',db+'.tsv')).trim().split(/\r?\n/);
   const hits=lines.map(s=>{
     const fields=s.toLocaleLowerCase().split('\t');
@@ -67,7 +67,7 @@ function main([cmd,input,...rest]){
     writeHtml(out,compile(p));
     console.log(path.resolve(out));return;
   }
-  throw Error('node scripts/compass.js find profiles|tasks|occupations [关键词 ...] [--limit=10] 或 score 档案.json 或 render 档案.json 报告.html 或 blank 导入器.html');
+  throw Error('node scripts/compass.js find profiles|tasks|work|occupations [关键词 ...] [--limit=10] 或 score 档案.json 或 render 档案.json 报告.html 或 blank 导入器.html');
 }
 if(require.main===module)try{main(process.argv.slice(2))}catch(e){console.error(e.message);process.exitCode=1}
 module.exports={load,compile,search,writeHtml};

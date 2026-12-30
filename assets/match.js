@@ -181,27 +181,44 @@ const Finder = (() => {
     return (stem.length>=4||exactStems.has(stem))&&stem!==x?[x,stem]:[x];
   });
   // Match the most specific title first: “AI产品经理” and “产品经理” can be distinct choices.
-  function namedJobs(text,directory){
-    const found=new Set();
-    if(!text)return found;
+  function titleHits(text,directory){
     const hits=[];
+    if(!text)return hits;
     for(const j of directory){
       for(const term of jobTerms(j)){
         const key=term.toLowerCase();
         if(key.length>=2&&hasTerm(text,key))hits.push({key,name:j.name});
       }
     }
-    for(const {key,name} of hits.sort((a,b)=>b.key.length-a.key.length)){
+    return hits.sort((a,b)=>b.key.length-a.key.length);
+  }
+  function namedJobs(text,directory){
+    const found=new Set();
+    for(const {key,name} of titleHits(text,directory)){
       if(!hasTerm(text,key))continue;
       found.add(name);
       text=text.replace(termRegex(key,true),'，');
     }
     return found;
   }
-  function preferences(s={},directory=[]){
+  function usableIntent(text,directory,paused){
+    if(!text||!paused.size)return text;
+    // Match whole titles before extracting cues. Keep a longer, available
+    // title intact even when a shorter name embedded in it is on hold.
+    const hits=titleHits(text,directory);
+    if(!hits.some(hit=>paused.has(hit.name)))return text;
+    const titles=new Map(hits.map(({key,name})=>[key,name]));
+    const pattern=Array.from(titles.keys(),key=>termRegex(key).source).join('|');
+    return text.replace(new RegExp(pattern,'gi'),key=>paused.has(titles.get(key.toLowerCase()))?'，':key);
+  }
+  const student=s=>s.stage==='在校探索'||s.stage==='应届求职';
+  function preferences(s={},directory=[],latest=latestByRole(trialFeedback(s))){
     const positive=[],negative=[];
     let hasAntecedent=false;
-    [s.background,s.skills,s.goal,s.notes].forEach(t=>{
+    // Keep the student's major in the profile, but only use it for retrieval by choice.
+    const major=student(s)&&['很想','也看其他方向'].includes(s.intent)?s.major:'';
+    [major,s.background,s.skills,s.goal,s.notes].forEach((t,i)=>{
+      const add=phrase=>positive.push({phrase,asIntent:i>=3||intent.test(phrase)});
       for(const phrase of clean(t).toLowerCase().split('，').flatMap(part=>part.split(transition))){
         if(!phrase.trim()||/^(?:我|现在|目前|打算|想|计划|准备|考虑|换工作|换行|转行|转岗|跳槽|了|\s)+$/.test(phrase))continue;
         const match=refusal.exec(phrase);
@@ -210,7 +227,7 @@ const Finder = (() => {
           continue;
         }
         if(!match){
-          positive.push(phrase);
+          add(phrase);
           hasAntecedent=true;
           continue;
         }
@@ -218,19 +235,24 @@ const Finder = (() => {
         // “想做教育不想做销售” has two objects; “会计不想做了” only one.
         const fronted=/^(?:我|本人|现在|之前|以前|曾经|一直|\s)*(?:对|做|干|搞|当|从事)/.test(prefix);
         if(!fronted&&intent.test(prefix)&&!lightOnly(suffix)){
-          positive.push(prefix);
+          add(prefix);
           negative.push(suffix);
         }else if(lightOnly(prefix)&&lightOnly(suffix)&&hasAntecedent){
-          negative.push(positive.pop());
+          negative.push(positive.pop().phrase);
         }else negative.push(phrase);
         hasAntecedent=false;
       }
     });
-    const refused=negative.join('，'),reject=new Set(strings(s.reject)),excluded=new Set(reject);
+    const refused=negative.join('，'),reject=new Set(strings(s.reject));
+    for(const [name,check] of Object.entries(s.checks||{})){
+      if(check?.gate==='blocked')reject.add(name);
+    }
+    for(const j of directory)if(names(j).some(x=>reject.has(x)))reject.add(j.name);
+    const excluded=new Set(reject);
     if(refused){
       // Experience alone must never override a refusal. An explicitly desired
       // adjacent role may override a broad association, never a direct refusal.
-      const declared=positive.filter(p=>intent.test(p)).map(p=>p.slice(p.search(intent))).join('，');
+      const declared=positive.map(p=>p.phrase).filter(p=>intent.test(p)).map(p=>p.slice(p.search(intent))).join('，');
       const wanted=namedJobs(declared,directory);
       for(const [,roles] of matches(refused)){
         for(const name of roles)if(!wanted.has(name))excluded.add(name);
@@ -243,24 +265,47 @@ const Finder = (() => {
         }
       }
     }
-    if(s.reject?.length){
-      for(const j of directory)if(names(j).some(x=>excluded.has(x)))excluded.add(j.name);
+    const paused=new Set(excluded);
+    for(const [name,t] of latest)if(trialSignal[t.feeling]<0)paused.add(name);
+    const independent=positive.filter(p=>!p.asIntent).map(p=>p.phrase);
+    const goals=positive.filter(p=>p.asIntent).map(p=>p.phrase).join('，');
+    return {positive:[...independent,usableIntent(goals,directory,paused)].filter(Boolean).join('，'),negative:refused,excluded,reject};
+  }
+  function trialFeedback(s){
+    return (Array.isArray(s.trials)?s.trials:[]).filter(t=>t&&Object.hasOwn(trialSignal,t.feeling)).map(t=>{
+      const roles=strings(t.roles);
+      // An explicit trial concerns its selected job. Blind tasks have equal associations.
+      const specific=!t.blind&&clean(t.focus);
+      return {...t,roles:specific?[specific]:roles.length?roles:samples[Number(/^T(\d\d)$/.exec(t.id)?.[1])-1]??[]};
+    });
+  }
+  function questionFor(t,name){
+    if(!t||trialSignal[t.feeling]>=0)return '';
+    const task=clean(t.task)||'这段任务',drain=clean(t.drain).slice(0,70);
+    const ask=drain?'你提到「'+drain+'」。让你累的是这件事本身，还是当时的条件？':'最消耗你的是哪一步？';
+    return '体验「'+task+'」后，你选了「'+t.feeling+'」。'+ask+'换个场景再试一项「'+name+'」的日常任务，比较两次感受。';
+  }
+  function latestByRole(feedback){
+    const latest=new Map();
+    for(const t of feedback){
+      for(const name of t.roles.length?t.roles:[t.task])if(name)latest.set(name,t);
     }
-    return {positive:positive.join('，'),negative:refused,excluded,reject};
+    return latest;
+  }
+  function conflict(s={},name){
+    if(!name||s.checks?.[name]?.gate==='blocked'||strings(s.reject).includes(name))return '';
+    return questionFor(latestByRole(trialFeedback(s)).get(name),name);
   }
   function signals(s,directory){
     const dislike=active(s.dislike,labels),like=active(s.like,labels).filter(k=>!dislike.includes(k));
-    const feedback=(Array.isArray(s.trials)?s.trials:[]).filter(t=>t&&Object.hasOwn(trialSignal,t.feeling)).map(t=>{
-      const roles=strings(t.roles);
-      return {...t,roles:roles.length?roles:samples[Number(/^T(\d\d)$/.exec(t.id)?.[1])-1]??[]};
-    });
-    const {positive,negative,excluded,reject}=preferences(s,directory);
-    return {like,dislike,feedback,positive,negative,excluded,reject,
+    const feedback=trialFeedback(s),latest=latestByRole(feedback);
+    const {positive,negative,excluded,reject}=preferences(s,directory,latest);
+    return {like,dislike,feedback,latest,positive,negative,excluded,reject,
       wants:matches(positive),targets:namedJobs(clean(s.goal).toLowerCase(),directory),
       priorities:active(s.priority,Object.keys(values))};
   }
   function assess(j,s,info){
-    const {like,dislike,feedback,positive,negative,wants,excluded,reject}=info;
+    const {like,dislike,positive,negative,wants,excluded,reject}=info;
     const focus=names(j).includes(s.focus);
     if(excluded.has(j.name)&&(!focus||names(j).some(x=>reject.has(x))||marked(jobTerms(j),negative)))return;
     const direct=labels.filter(k=>core[k].has(j.name));
@@ -275,15 +320,15 @@ const Finder = (() => {
     const b=terms[0];
     const skills=words(j.skills).filter(specificSkill);
     const c=marked(skills,positive);
-    const relevant=feedback.filter(t=>t.roles.length?t.roles.includes(j.name)
-      :[t.task,...words(t.skills)].some(x=>x===j.name||skills.includes(x)));
-    const preferred=relevant.find(t=>trialSignal[t.feeling]>0);
-    const avoided=relevant.find(t=>trialSignal[t.feeling]<0);
+    const latest=info.latest.get(j.name);
+    const preferred=latest&&trialSignal[latest.feeling]>0?latest:null;
+    const question=questionFor(latest,j.name);
+    const compare=question&&(target||!latest.blind&&latest.focus===j.name);
     if(strictLicensed.has(j.name)&&!focus&&self.every(x=>x===null)&&!preferred&&!medicalEvidence(j.name,positive))return;
     const evidence=[];
     let rank=0;
-    if(focus){rank+=24;evidence.push('你希望重点了解这个方向');}
-    if(target&&a)rank+=12;
+    if(focus&&!question){rank+=24;evidence.push('你希望重点了解这个方向');}
+    if(target&&a&&!question)rank+=12;
     if(wanted.length){
       rank+=wanted.reduce((n,k)=>n+(direct.includes(k)?7:3),0);
       evidence.push('你想尝试'+wanted.join('、'));
@@ -295,7 +340,9 @@ const Finder = (() => {
       evidence.push('你提到了「'+clues.slice(0,2).join('」「')+'」');
     }
     if(preferred){
-      rank+=trialSignal[preferred.feeling]+(preferred.roles[0]===j.name?2:0);
+      // Earlier records with no mode stored the role selected through the first answer.
+      const priorChoice=preferred.blind===undefined&&!preferred.work&&preferred.roles[0]===j.name;
+      rank+=trialSignal[preferred.feeling]+(priorChoice?2:0);
       evidence.unshift('体验「'+(clean(preferred.task)||'相关任务')+'」时，你选了「'+preferred.feeling+'」');
     }
     if(self.some(x=>x!=null)){
@@ -305,19 +352,23 @@ const Finder = (() => {
     }
     const warn=[];
     if(concern.length){rank-=concern.reduce((n,k)=>n+(direct.includes(k)?14:6),0);warn.push('包含你想少做的「'+concern.join('、')+'」');}
-    if(avoided){rank+=trialSignal[avoided.feeling];warn.push('类似体验中你选了「'+avoided.feeling+'」');}
+    if(question)warn.push('这次感受只对应一个工作片段，先换个场景复验');
     if(excluded.has(j.name))warn.push('与你提到的排斥方向有交集');
-    if(!focus&&(warn.length&&rank<=0||avoided?.feeling==='不想再做'&&!preferred||self[0]!==null&&self[0]<=25))return;
-    const reason=evidence.length?evidence.slice(0,2).join('，')+'。':'跨领域对照体验，看看这件事是否吸引你。';
+    if(!focus&&!compare&&(warn.length&&rank<=0||self[0]!==null&&self[0]<=25))return;
+    const reason=question?'待核实。'+question:evidence.length?evidence.slice(0,2).join('，')+'。':'跨领域对照体验，看看这件事是否吸引你。';
     const first=direct.some(k=>like.includes(k));
-    const estimate=wanted.length?(warn.length?50:first?75:50):null;
+    const estimate=wanted.length&&!question?(warn.length?50:first?75:50):null;
     const fallbackIndex=fallback.indexOf(j.name);
-    return {job:{...j,reason,activities:tags,matched:rank>0||evidence.length>0},evidence,warn,rank,estimate,self,fallbackIndex:fallbackIndex<0?100:fallbackIndex};
+    return {job:{...j,reason,activities:tags,matched:!!question||rank>0||evidence.length>0},
+      evidence,warn,rank,estimate,self,question,focus,compare,fallbackIndex:fallbackIndex<0?100:fallbackIndex};
   }
   function choose(s,directory,info){
-    const pool=directory.map(j=>assess(j,s,info)).filter(Boolean);
+    const all=directory.map(j=>assess(j,s,info)).filter(Boolean);
+    // Reserve a comparison slot for a disputed goal, without turning it into a recommendation.
+    const pending=all.find(row=>row.question&&row.focus)||all.find(row=>row.compare);
+    const pool=all.filter(row=>!row.question);
     const selected=[],covered=new Set(),sectors=new Set();
-    while(selected.length<5&&pool.length){
+    while(selected.length<(pending?4:5)&&pool.length){
       let best=-1,value=-Infinity;
       // Diversity can reorder plausible matches, not displace them with filler.
       const hasMatch=pool.some(row=>row.rank>0);
@@ -333,6 +384,7 @@ const Finder = (() => {
       choice.job.activities.forEach(k=>covered.add(k));
       sectors.add(choice.job.sector);
     }
+    if(pending)selected.push(pending);
     return selected;
   }
   function pick(s,directory){
@@ -365,14 +417,17 @@ const Finder = (() => {
   function report(s,directory){
     const info=signals(s,directory),rows=choose(s,directory,info);
     const {like,dislike,priorities,feedback}=info;
-    const grounded=rows.filter(r=>r.rank>0&&r.evidence.length);
+    const grounded=rows.filter(r=>!r.question&&r.rank>0&&r.evidence.length);
+    const pending=rows.find(r=>r.question);
     const lead=grounded[0]?.job;
     const stage=typeof s.stage==='string'&&Object.hasOwn(C.stages,s.stage)?s.stage:'均衡';
-    const profile=[clean(s.background)&&'学习或工作背景 · '+clean(s.background),
+    const profile=[student(s)&&clean(s.major)&&'专业与年级 · '+clean(s.major),
+      student(s)&&clean(s.intent)&&'本专业就业意愿 · '+clean(s.intent),
+      clean(s.background)&&'学习或工作背景 · '+clean(s.background),
       like.length&&'想多做 · '+like.join('、'),dislike.length&&'想少做 · '+dislike.join('、'),
       priorities.length&&'在意 · '+priorities.join('、'),clean(s.goal)&&'当前目标 · '+clean(s.goal),
       clean(s.skills)&&'自述经历 · '+clean(s.skills),clean(s.notes)&&'个人补充 · '+clean(s.notes)].filter(Boolean);
-    const trials=feedback.map(t=>['体验「'+(clean(t.task)||'任务')+'」后，你选了「'+t.feeling+'」',clean(t.answer)&&'当时的回答 · '+clean(t.answer),clean(t.reflection)&&'感受 · '+clean(t.reflection)].filter(Boolean).join('。'));
+    const trials=feedback.map(t=>['体验「'+(clean(t.task)||'任务')+'」后，你选了「'+t.feeling+'」',clean(t.answer)&&'当时的回答 · '+clean(t.answer),clean(t.reflection)&&'感受 · '+clean(t.reflection),t.work&&clean(t.note),t.checks?.length&&'本人自查 · '+t.checks.map(clean).join('、'),t.transfer&&'换题练习'+(t.transferHelp?'（曾咨询顾问）':'')+' · '+clean(t.transfer)].filter(Boolean).join('。'));
     const priority=priorities[0];
     const p={version:1,title:lead?'先试试'+lead.name:'先找一件想试的事',
       stage,mode:clean(s.mode)||'探索版',profile,trials,
@@ -381,11 +436,19 @@ const Finder = (() => {
       questions:lead?['如果「'+lead.drain+'」每周都会出现，你还愿意继续吗？','上次做类似任务时，哪些环节是你独立完成的？']:['最近一次做什么事情时，你愿意多花十分钟？'],
       actions:lead?['7 天内 · 完成一次纸面模拟。'+lead.trial,'30 天内 · 为「'+lead.entry+'」准备一个可核对的样稿或步骤说明。','90 天内 · 核实岗位条件，结合第二次试做决定深入或换方向。']:['挑一件想尝试的任务，记录愿意再做与想跳过的部分。'],
       sources:['依据本次选择和内置工作任务档案生成。兴趣暂估仅供探索，未核实当地招聘、收入或准入资格。']};
+    if(pending){
+      p.questions.unshift(pending.question);
+      if(!lead){
+        p.title='先弄清哪一步让你想停下来';
+        p.summary='「'+pending.job.name+'」先留作对照。这次只试了其中一段工作。';
+        p.actions=['换个场景试一次同类任务，记下愿意重复的部分和最想交给别人的部分。'];
+      }
+    }
     if(!lead)p.hold='暂不下结论。可更换场景或补充一段经历。';
     const hours=Number(s.hours);
     if(Number.isFinite(hours)&&hours>=.5&&hours<=112)p.hours=hours;
     return C.validate(p);
   }
-  return {pick,report,redact,preferences,hasTerm,specificSkill};
+  return {pick,report,redact,preferences,conflict,hasTerm,specificSkill};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=Finder;

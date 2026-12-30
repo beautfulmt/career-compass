@@ -9,7 +9,7 @@
 ```
 
 - 必填 version 固定 1、title、summary、stage、jobs。stage 取决策表中的情境名。无候选时 jobs 为 [] 且 hold 填原因。可选 mode、date、hold（暂缓综合推荐理由）、weights（四项总和 100）、hours（每周 0.5 至 112 有效小时）、baseline（现状每月净收入元）。
-- 可选文字数组 profile 个人画像及条件，trials 已揭晓体验的行为与感受，questions 未决疑问，actions 行动项，completed 已完成行动原文，history 带日期的变化，sources 可复查的标题、日期、地区与网址。暂停盲测时将 mode 写为「盲测暂停」，只存已展示情境、用户动作和未决点，勿写隐藏答案。
+- 可选文字数组 profile 个人画像及条件，trials 已揭晓体验的行为与感受，questions 未决疑问，actions 当前行动项，actionHistory 过往行动项，completed 已完成行动原文（含过往），history 带日期的变化，sources 可复查的标题、日期、地区与网址。采纳新计划时只把不再执行的旧任务移入 actionHistory，仍执行的任务保留原文与勾选状态。没有新行动项时沿用原计划。暂停盲测时将 mode 写为「盲测暂停」，只存已展示情境、用户动作和未决点，勿写隐藏答案。
 - jobs 每项必填 name、scores（按决策表顺序恰好 12 个 0 至 100 的数或 null）、gate、trust、why（证据与匹配）、gap（消耗、门槛或缺口）、try（下一项验证任务）。trust 只取 初步、一般、较强。gate 只取 open（可直接尝试且已核实门槛）、bridge（明确补齐条件后可行）、blocked（排斥或硬限制）、unknown（关键条件待核实）。可选 evidence 证据说明数组、near 相邻岗位名数组、art 插画编号 0 分析、1 协作、2 创作、3 实作、earn 六项正向收入初筛分。无证据宁可留 null，不补齐虚分。
 - routes 可选。每条含 name、trade（取舍和退出条件）、steps，选填 bridge、fulltime（布尔值，是否经中间岗、需脱产）及 cut（预计最大降薪幅度的百分数，未知省略）。每步 name、do（练习与交付）、pass（可验证标准）、hours（有效工时[min,max]），可加 wait（额外等待周数[min,max]）。有路线时尽量带上每周工时，用户未给则让其在网页试调。
 - money 可选。单条示例 {"name":"主业加接单","kind":"副业","cost":2000,"flow":[[4,8000],[8,10000]],"basis":"假设第5个月起每月净增两千元，另有启动成本。"}。kind 为主业、副业、经营之一。flow 依时间顺排 [月数,含全部主副业的当月净现金流]，总月数最多36，不推测未填月份。cost 为非负一次性支出。basis 注明证据或假设、额外工时和风险。

@@ -35,7 +35,10 @@ function importer(){
   };
 }
 $('load').onclick=importer;
-function snapshot(){return {...p,weights:w,completed:[...done],...($('weekly')?{hours:Number($('weekly').value)}:{})}}
+function snapshot(){
+  const hours=Number($('weekly')?.value)||p.hours;
+  return C.withHours({...p,weights:w,completed:[...done]},hours);
+}
 function download(name,text,type){
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([text],{type}));
@@ -118,12 +121,17 @@ function explore(item){
   $('explorer').querySelectorAll('[data-link]').forEach(el=>el.onclick=()=>explore(links[+el.dataset.link]));
   $('goTrial').onclick=()=>follow(item,'我在相邻职业里发现了这个方向。请把它和我已有的经历对照，再给我一次明牌体验。');
 }
+function pastActions(){
+  const active=new Set(p.actions||[]);
+  const previous=(p.actionHistory||[]).filter(a=>!active.has(a));
+  return more('过往行动',previous.map(a=>(done.has(a)?'已完成 · ':'未勾选 · ')+a));
+}
 function progressOnly(){
   const blind=p.mode?.includes('盲测');
   $('nav').hidden=true;
   $('lead').innerHTML=`<div class="kicker">${esc(p.stage)}　/　${esc(p.mode||'探索中')}</div><h1>${esc(p.title)}</h1><p>${esc(p.summary)}</p><button class="primary" id="continue">${blind?'继续盲测':'继续探索'}</button>`;
   $('book').innerHTML=`<section>${heading(1,'上次停在这里')}<p>${esc(p.hold)}</p>
-    ${more('已了解的情况',p.profile)}${more('待确认',p.questions)}${more('已完成的体验',p.trials)}${more('下一步',p.actions)}${more('历史变化',p.history)}</section>`;
+    ${more('已了解的情况',p.profile)}${more('待确认',p.questions)}${more('已完成的体验',p.trials)}${more('下一步',p.actions)}${pastActions()}${more('历史变化',p.history)}</section>`;
   $('continue').onclick=()=>follow(null,blind?'接着做盲测。若无法还原隐藏材料，请换一道同难度的新题。不要提前说职业名，先听感受再揭晓。':'从上次暂停的位置继续，先确认最关键的未知信息。');
 }
 function shiftMessage(a){
@@ -177,6 +185,12 @@ function update(){
 }
 function plans(){
   const hr=+$('weekly').value,cut=+$('cut').value;
+  const current=C.withHours(p,hr);
+  $('currentSummary').textContent=current.summary;
+  $('currentProfile').innerHTML=(current.profile||[]).map(x=>`<div>${esc(x)}</div>`).join('');
+  $('review').querySelectorAll('input[data-done]').forEach(el=>{
+    el.nextElementSibling.textContent=current.actions[+el.dataset.done];
+  });
   $('hval').textContent=hr+' 小时';$('cval').textContent=cut+'%';
   const shown=p.routes.filter(r=>(!r.bridge||$('bridge').checked)&&(!r.fulltime||$('full').checked)&&(r.cut==null||r.cut<=cut));
   $('paths').innerHTML=shown.map(r=>{
@@ -207,7 +221,7 @@ function income(){
     <details><summary>查看现金流假设</summary>${list(m.flow.map(([n,v])=>`连续 ${n} 个月，每月净额 ${yuan(v)}`))}</details></article>`).join('')||'<p>尚未建立这一类收入情景。</p>';
 }
 function render(next){
-  p=next;dragBase=null;tab=3;kind='首年';
+  p=C.withHours(next,next?.hours);dragBase=null;tab=3;kind='首年';
   $('save').hidden=$('nav').hidden=!p;
   if(!p){
     $('lead').innerHTML='<div class="kicker">职业探索手册　/　离线版</div><h1>从上次的发现<br>继续出发</h1><p>把访谈生成的档案放进来，就能查看职业比较、练习计划和收入情景。</p><button class="primary" id="start">选择文件或粘贴 JSON</button>';
@@ -217,12 +231,12 @@ function render(next){
   w=(p.weights??C.stages[p.stage]).slice();done=new Set(p.completed??[]);
   if(!p.jobs.length&&!p.routes?.length&&!p.money?.length){progressOnly();return;}
   $('lead').innerHTML=`<div class="kicker">${p.demo?'<span class="stamp">虚构样例</span>　':''}${esc([p.date,p.mode,p.stage].filter(Boolean).join('　/　'))}</div>
-    <h1>${esc(p.title).replace('，','，<wbr>')}</h1><p>${esc(p.summary)}</p>
+    <h1>${esc(p.title).replace('，','，<wbr>')}</h1><p id="currentSummary">${esc(p.summary)}</p>
     <div class="tools"><button id="go" class="primary">比较职业方向 ↓</button><button id="next">下一步行动</button></div>`;
   const earning=C.ranks(p).earn;
   $('book').innerHTML=`<section>${heading(1,'从经历里看见自己')}
     ${p.hold?`<p class="note">${esc(p.hold)}</p>`:''}
-    <div class="three">${(p.profile||[]).map(x=>`<div>${esc(x)}</div>`).join('')}</div>
+    <div class="three" id="currentProfile">${(p.profile||[]).map(x=>`<div>${esc(x)}</div>`).join('')}</div>
     ${more('体验中出现的线索',p.trials)}${more('还要验证什么',p.questions)}
     ${!p.profile?.length&&!p.questions?.length&&!p.hold?'<p>先记录一次你真正投入的经历。</p>':''}</section>
     <section id="rank">${heading(2,'哪些方向值得试')}
@@ -242,7 +256,7 @@ function render(next){
     ${p.money?.length?`<div class="tabs spacer" id="mtabs"></div><div id="earnings"></div><p class="sub">按同口径累计净额比较，副业含保留的主业。折线按当前视图统一比例尺缩放，便于横向比较高低与回落。缺少的月份不外推。${p.baseline!=null?'现状每月 '+yuan(p.baseline)+'。':''}情景推演不保证实际收入。</p>`:'<p>缺少同地区、同职级的收入依据，暂不推算现金流。</p>'}</section>
     <section id="review">${heading(5,'从这周开始')}
     ${(p.actions??[]).map((a,i)=>`<label class="tick"><input type="checkbox" data-done="${i}" ${done.has(a)?'checked':''}><span>${esc(a)}</span></label>`).join('')||'<p>先指出一个你想验证的判断。</p>'}
-    ${more('历史变化',p.history)}${more('依据和假设',p.sources)}
+    ${pastActions()}${more('历史变化',p.history)}${more('依据和假设',p.sources)}
     <div class="tools spacer"><button id="resume" class="primary">准备下次复盘</button><button id="print">打印手册</button></div></section>`;
   $('go').onclick=()=>$('rank').scrollIntoView();
   $('next').onclick=()=>$('review').scrollIntoView();

@@ -298,7 +298,7 @@ const Practice = (() => {
       let rank=match>=0?100:0;
       rank+=positive-(avoided.includes(main)?16:0)-(recent.includes(main)?9:0)-count(main)*2;
       // Use the same contextual weight for every occupation.
-      if(terms.some(word=>matcher.hasTerm(bg,word)))rank+=5;
+      if(terms.some(word=>matcher.specificSkill(word)&&matcher.hasTerm(bg,word)))rank+=5;
       if(named)rank+=4;
       candidates.push({t,roles,rank,match});
     }

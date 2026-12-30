@@ -18,6 +18,41 @@ const Compass = (() => {
   const inRange=(x,min,max)=>num(x)&&x>=min&&x<=max;
   const vector=(x,n,missing=true)=>Array.isArray(x)&&x.length===n&&Array.from(x).every(v=>inRange(v,0,100)||(missing&&v===null));
   function weights(w) { check(vector(w,4,false)&&Math.abs(w.reduce((s,x)=>s+x,0)-100)<1e-6,'四个非负权重之和须为 100');return w; }
+  // Only the current weekly budget follows the slider. Preserve work shifts,
+  // past observations, job evidence and other time estimates verbatim.
+  function weeklyText(value,hours){
+    if(typeof value!=='string'||!inRange(hours,0.5,112))return value;
+    return value.replace(/[^，,。；;！!?？\n]+/g,part=>{
+      if(/曾经|曾在|过去|以往|此前|当时|以前|原来|原先|历史|上次|之前|原计划|要求|至少|不得少于|不超过|上限|加班|排班/.test(part))return part;
+      const budget=/((?:每周|每星期|一周|(?<=[用按])本周)(?:\s*(?:预计|计划|愿意))?(?:\s*(?:能够|能|可以|可))?(?:\s*(?:有效|可用|空余))?(?:\s*(?:投入|安排|拿出|抽出|留出|有|用))?(?:\s*时间)?(?:\s*(?:为|是|约|大约|[：:]))?\s*)(\d+(?:\.\d+)?)(\s*(?:个?小时|[hH](?![a-zA-Z])))/g;
+      return part.replace(budget,(phrase,prefix,n,unit,offset)=>{
+        const before=part.slice(0,offset).trim(),after=part.slice(offset+phrase.length).trim();
+        if(!/投入|抽出|留出|拿出|安排|可用|空余|有效|愿意/.test(prefix)){
+          const plan=/可投入|时间预算|可用|能拿出|计划|准备|(?:保持|按|用)$/.test(before)||/^(?:的)?(?:可用|计划|预算|转岗|投入|在职验证)/.test(after);
+          if(!plan&&(before||after))return phrase;
+        }
+        return Number(n)===hours?phrase:prefix+hours+unit;
+      });
+    });
+  }
+  function withHours(plan,hours){
+    if(!plan||!inRange(hours,0.5,112))return plan;
+    const result={...plan,hours,summary:weeklyText(plan.summary,hours)};
+    if(plan.profile)result.profile=plan.profile.map(t=>weeklyText(t,hours));
+    if(plan.actions){
+      result.actions=plan.actions.map(a=>weeklyText(a,hours));
+      // Completed items use the action text as their key. A time edit must
+      // preserve the checkmark without changing an archived completion.
+      if(plan.completed){
+        const active=new Set(result.actions),past=new Set(plan.actionHistory||[]);
+        result.completed=plan.completed.map(a=>{
+          const updated=weeklyText(a,hours);
+          return !past.has(a)&&active.has(updated)?updated:a;
+        });
+      }
+    }
+    return result;
+  }
   function average(v,w) {
     if(v.some((x,i)=>x==null&&w[i]>0))return null;
     return v.reduce((s,x,i)=>s+(x??0)*w[i],0)/100;
@@ -29,7 +64,7 @@ const Compass = (() => {
     if(p.demo!=null)check(typeof p.demo==='boolean','demo 使用布尔值');
     if(p.weights!=null)weights(p.weights);
     if(p.hold!=null)check(val(p.hold),'hold 填暂停推荐的理由或省略');
-    for(const k of ['profile','questions','actions','history','sources','trials','completed'])if(p[k]!=null)check(list(p[k]),k+' 应为文字数组');
+    for(const k of ['profile','questions','actions','actionHistory','history','sources','trials','completed'])if(p[k]!=null)check(list(p[k]),k+' 应为文字数组');
     if(p.hours!=null)check(inRange(p.hours,0.5,112),'hours 应为每周有效小时数');
     check(Array.isArray(p.jobs),'jobs 应为数组');
     if(!p.jobs.length)check(val(p.hold),'没有候选时用 hold 解释如何继续探索');
@@ -125,6 +160,6 @@ const Compass = (() => {
     }
     return {...m,flow,months};
   }
-  return {stages,axes,dims,labels,gates,sub,validate,weights,ranks,timeline,cash,schedule};
+  return {stages,axes,dims,labels,gates,sub,validate,weights,ranks,timeline,cash,schedule,weeklyText,withHours};
 })();
 if(typeof module!=='undefined') module.exports=Compass;

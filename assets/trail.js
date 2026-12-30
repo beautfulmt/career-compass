@@ -38,10 +38,15 @@ const text=(v,n=2400)=>typeof v==='string'?v.trim().slice(0,n):'';
 const strings=(x,n=30)=>Array.isArray(x)?x.slice(0,n).map(y=>text(y,700)).filter(Boolean):[];
 const profileText=p=>(p.profile||[]).join('。').replace(/。{2,}/g,'。');
 const matchesProfile=(value,p)=>[profileText(p),(p.profile||[]).join('。')].some(v=>text(v)===text(value));
+function currentField(state,key){
+  const value=state[key],old=state.imported;
+  const fromProfile=old&&(key==='background'&&matchesProfile(value,old)||key==='goal'&&value===text(old.summary));
+  return fromProfile?C.weeklyText(value,state.hours):value;
+}
 const trialCount=()=>s.trials.length+(s.imported?.trials?.length||0);
 const act=(name,label,cls='')=>`<button class="${cls}" data-act="${name}">${esc(label)}</button>`;
 const title=(small,large,desc='')=>`<div class="t-eyebrow">${esc(small)}</div><h1>${esc(large)}</h1>${desc?`<p>${esc(desc)}</p>`:''}`;
-const field=(key,label,hint='',area=false)=>`<label>${esc(label)}${area?`<textarea data-bind="${key}" rows="3" maxlength="2300" placeholder="${esc(hint)}">${esc(s[key])}</textarea>`:`<input data-bind="${key}" type="text" maxlength="500" value="${esc(s[key])}" placeholder="${esc(hint)}">`}</label>`;
+const field=(key,label,hint='',area=false)=>`<label>${esc(label)}${area?`<textarea data-bind="${key}" rows="3" maxlength="2300" placeholder="${esc(hint)}">${esc(s[key])}</textarea>`:`<input data-bind="${key}" type="text" maxlength="500" value="${esc(currentField(s,key))}" placeholder="${esc(hint)}">`}</label>`;
 const tags=(options,k,val)=>`<div class="tagset">${options.map((n,i)=>`<button class="${val.includes(n)?'tag-on':''}" aria-pressed="${val.includes(n)}" data-act="${k}:${i}">${esc(n)}</button>`).join('')}</div>`;
 const vpic=i=>i===9?'<div class="islet" aria-hidden="true"></div>':i>9?`<div class="art" style="background-position:${i===10?0:100}% 0%" aria-hidden="true"></div>`:`<div class="vignette" style="--cx:${i%3*50}%;--cy:${Math.floor(i/3)*50}%" aria-hidden="true"></div>`;
 const line=(k,v)=>v?`<div class="item"><b>${esc(k)}</b>${esc(v)}</div>`:'';
@@ -102,10 +107,10 @@ function profile(){
   const top=s.like.filter(x=>!s.dislike.includes(x)).slice(0,4);
   return `<div class="t-row"><h3>我的画像</h3><small>${s.progress.length} / 5 站</small></div>
     <div class="t-meter"><i style="width:${s.progress.length*20}%"></i></div>
-    ${line('想弄清',s.goal||'还在探索，先凭直觉选。')}${line('愿意多做',top.join('、'))}
+    ${line('想弄清',currentField(s,'goal')||'还在探索，先凭直觉选。')}${line('愿意多做',top.join('、'))}
     ${line('想少做',s.dislike.join('、'))}${line('优先考虑',s.priority.slice(0,2).join('、'))}
     ${line('已经试过',last?last.task+' · '+last.feeling:'')}${line('我的补充',s.notes.slice(0,95))}
-    ${s.skills||s.background?`<details><summary>已有经历</summary><p class="t-small">${esc([s.background,s.skills].filter(Boolean).join('。'))}</p></details>`:''}
+    ${s.skills||s.background?`<details><summary>已有经历</summary><p class="t-small">${esc([currentField(s,'background'),s.skills].filter(Boolean).join('。'))}</p></details>`:''}
     <div class="t-group">${act('correct','补充或纠正')}${online?act('reflect','请 AI 解读','go'):act('localGuide','查看本地线索','go')}</div>`;
 }
 function footer(nextLabel='下一站',other=''){return `<div class="end-row">${act('page:'+(step-1),step?'上一步':'地图','bare')}<div class="t-group">${other}${act('next',nextLabel+'  →','go')}</div></div>`}
@@ -202,7 +207,7 @@ function picks(state=s){
   const prior=state.imported.jobs.filter(j=>!excluded.has(j.name)).map(j=>({
     ...jobs.find(row=>row.name===j.name),reason:'来自已导入的职业档案。'
   }));
-  return [...prior,...rows.filter(row=>!excluded.has(row.name)&&!prior.some(j=>j.name===row.name))].slice(0,Math.max(prior.length,5));
+  return [...prior,...rows.filter(row=>(!prior.length||row.matched)&&!excluded.has(row.name)&&!prior.some(j=>j.name===row.name))].slice(0,Math.max(prior.length,5));
 }
 function compare(){
   const items=picks();
@@ -315,13 +320,47 @@ function mergeImported(plan){
     !(s.goal===text(original.summary)&&line.startsWith('当前目标 · ')));
   plan.profile=[...new Set([...(original.profile||[]),...additions])];
   plan.trials=[...(original.trials||[]),...plan.trials];
-  for(const key of ['questions','actions','sources']){
+  for(const key of ['questions','actions','actionHistory','sources']){
     if(original[key]?.length)plan[key]=original[key].slice();
   }
   const {routes,money}=importedScenarios(rejected);
   if(routes?.length)plan.routes=routes;
   if(money)plan.money=money;
   if(original.baseline!=null)plan.baseline=original.baseline;
+}
+// Keep one checklist. Carry forward an unchanged task's original wording so
+// its completion still matches, even if the model reformats the deadline.
+function adoptActions(packet,previous){
+  const key=a=>a.normalize('NFKC').replace(/\s+/g,'').replace(/^(\d+天(?:内|后)?)[,、:·]/,'$1');
+  const old=previous?.actions||[];
+  const unchanged=new Map(old.map(a=>[key(a),a]));
+  const seen=new Set();
+  function distinct(items){
+    return items.filter(a=>{
+      const k=key(a);
+      if(seen.has(k))return false;
+      seen.add(k);return true;
+    });
+  }
+  packet.actions=distinct(packet.actions.length?packet.actions:old).map(a=>unchanged.get(key(a))||a);
+  const past=distinct([...old,...(previous?.actionHistory||[])]);
+  if(past.length)packet.actionHistory=past.slice(0,512);
+}
+function restoreActions(accepted,stored,imported,report){
+  // Previously exported journeys put two timelines in report.actions. Only
+  // accepted.actions identifies the intended checklist in those files.
+  const read=items=>{
+    if(!Array.isArray(items)||items.length>512||items.some(a=>typeof a!=='string'||!a.trim()||a.length>12000))
+      throw Error('行动清单格式有误。');
+    return items.map(a=>redact(a).trim()).filter(Boolean);
+  };
+  // An inherited v1 plan may be longer than a newly generated AI checklist.
+  if(stored.actions!=null)accepted.actions=read(stored.actions);
+  adoptActions(accepted,stored.actionHistory==null?imported:{actionHistory:read(stored.actionHistory)});
+  if(report&&accepted.actions.length){
+    report.actions=accepted.actions.slice();
+    if(accepted.actionHistory?.length)report.actionHistory=accepted.actionHistory.slice();
+  }
 }
 function doc(){
   const state=background();
@@ -352,7 +391,9 @@ function doc(){
     plan.summary=preview.summary;
     plan.profile=[...preview.strengths,...plan.profile];
     if(preview.question)plan.questions.unshift(preview.question);
-    if(preview.actions.length)plan.actions=[...new Set([...preview.actions,...(s.imported?.actions??[])])];
+    if(preview.actions.length)plan.actions=preview.actions.slice();
+    if(preview.actionHistory?.length)plan.actionHistory=preview.actionHistory.slice();
+    else delete plan.actionHistory;
     if(suggested.length){
       plan.title='探索方向 · '+suggested[0];
       const recommended=Finder.report({...state,focus:suggested[0]},directory);
@@ -364,11 +405,11 @@ function doc(){
     }
     plan.sources.unshift('包含 '+preview.provider+' 根据你提交的摘要给出的建议，仍需实践验证。');
   }
-  return C.validate(plan);
+  return C.validate(C.withHours(plan,state.hours));
 }
 function background(state=s){
   const student=['在校探索','应届求职'].includes(state.stage);
-  return {...state,background:[state.background,student?state.major:'',student?state.intent:''].filter(Boolean).join('，')};
+  return {...state,goal:currentField(state,'goal'),background:[currentField(state,'background'),student?state.major:'',student?state.intent:''].filter(Boolean).join('，')};
 }
 function viewJournal(importing=false){
   if(sheet.open)sheet.close();if(coach.open)coach.close();
@@ -396,7 +437,7 @@ function viewJournal(importing=false){
 function complete(i){if(!s.progress.includes(i)){s.progress.push(i);dirty=true}}
 function syncJournal(){
   if(!journal.hidden&&p){
-    const saved=snapshot();
+    const raw=snapshot(),saved=C.withHours(raw,raw.hours);
     s.weights=saved.weights;s.completed=saved.completed;s.hours=saved.hours??s.hours;
     savedReport=saved;
   }
@@ -445,7 +486,7 @@ function safeReport(input){
     if(list.length>512)throw Error('档案列表过长，请精简后重试。');
     return list.map(fn);
   }
-  const p=pick(input,'version title summary stage mode date hold demo weights hours baseline profile trials questions actions sources history completed');
+  const p=pick(input,'version title summary stage mode date hold demo weights hours baseline profile trials questions actions actionHistory sources history completed');
   p.jobs=rows(input.jobs,j=>{
     if(j.name.length>180)throw Error('职业名称过长。');
     return pick(j,'name scores gate trust why gap try evidence near art earn');
@@ -517,7 +558,8 @@ function receive(data,fromDraft=false){
       text(data.state.goal)===text(existing.summary)&&matchesProfile(data.state.background,existing);
     const next=safeState(legacy?{...data.state,imported:existing}:data.state);
     const accepted=data.accepted==null?null:safeAdvice(data.accepted,
-      picks(next).filter(j=>next.checks[j.name]?.gate!=='blocked'),data.accepted.provider);
+      picks(next).filter(j=>next.checks[j.name]?.gate!=='blocked'),data.accepted.provider,next);
+    if(accepted)restoreActions(accepted,data.accepted,next.imported,existing);
     clearSession();s=next;savedReport=existing;preview=accepted;
     if(data.pending){
       const pending=data.pending,blind=!!pending.blind,focus=text(pending.focus);
@@ -621,6 +663,15 @@ function localGuide(){
 function redact(value){
   return Finder.redact(value.replace(/(?:sk-|Bearer\s+)[A-Za-z0-9_\-]{10,}/gi,'[凭据已省略]'));
 }
+function recentTrials(state){
+  const recent=state.trials.slice(-4).map(t=>({
+    task:t.task,decision:t.answer,feeling:t.feeling,reflection:t.reflection,usedHints:t.hints?.length||0
+  }));
+  if(recent.length===4)return recent;
+  const imported=(state.imported?.trials||[]).slice(recent.length-4)
+    .map(record=>({source:'导入档案',record:text(redact(record),1200)}));
+  return [...imported,...recent];
+}
 function contextForCoach(){
   if(trial?.blind){
     const r=Practice.round(trial.t,Math.min(trial.answers.length,1),trial.answers[0]);
@@ -631,7 +682,7 @@ function contextForCoach(){
   const data={
     step:names[step]||'地图',stage:v.stage,mode:v.mode,background:v.background,goal:v.goal,skills:v.skills,notes:v.notes,
     like:v.like,dislike:v.dislike,priority:v.priority,focus:activeFocus(v),reject:v.reject.slice(-12),weeklyHours:v.hours,
-    trials:v.trials.slice(-4).map(t=>({task:t.task,decision:t.answer,feeling:t.feeling,reflection:t.reflection,usedHints:t.hints?.length||0})),
+    trials:recentTrials(v),
     changes:v.recap.slice(-3),blind:!!trial?.blind
   };
   if(trial){
@@ -640,18 +691,49 @@ function contextForCoach(){
   }
   if(!data.blind){
     data.candidates=picks().filter(j=>v.checks[j.name]?.gate!=='blocked').map(j=>({name:j.name,duties:j.work,drain:j.drain,reason:j.reason,ratings:v.ratings[j.name],evidence:v.checks[j.name]}));
-    const detail=(!journal.hidden?p:savedReport)||preview;
+    const detail=C.withHours(savedReport||preview,v.hours);
     if(detail)data.lastOverview={summary:detail.summary,options:detail.jobs.map(j=>j.name),actions:detail.actions};
   }
   return JSON.parse(JSON.stringify(data,(k,v)=>typeof v==='string'?redact(v):v));
 }
-function safeAdvice(o,candidates,provider){
+function adviceMatcher(candidates,state){
+  const allowed=new Set(candidates.map(j=>j.name));
+  const key=name=>name.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
+  // Include unavailable roles when disambiguating aliases. A blocked title
+  // must never fall through to a shorter, still-eligible occupation.
+  const titles=new Map();
+  for(const j of jobDirectory(state)){
+    for(const term of [j.name,...j.aliases.split('、')]){
+      const k=key(term);
+      if(k)titles.set(k,titles.has(k)&&titles.get(k)!==j.name?null:j.name);
+    }
+  }
+  return raw=>{
+    if(typeof raw!=='string'||raw.length>240)return;
+    if(allowed.has(raw))return raw;
+    const k=key(raw);
+    const name=titles.has(k)?titles.get(k):titles.get(k.replace(/(?:专员|岗位|岗)$/,''));
+    if(allowed.has(name))return name;
+  };
+}
+function safeAdvice(o,candidates,provider,restoreState){
   const field=v=>redact(text(v)).trim();
   const lines=(v,n)=>strings(v,n).map(field).filter(Boolean);
   const summary=field(o?.summary);
   if(!summary||!Array.isArray(o.jobs))throw Error('暂时无法整理成手册。原有进度已保留，可以重试。');
-  const keys=new Set(candidates.map(x=>x.name));
-  const jobs=o.jobs.filter(j=>j&&keys.delete(j.name)).slice(0,3).map(j=>({name:j.name,why:field(j.why),gap:field(j.gap),try:field(j.try)}));
+  const match=adviceMatcher(candidates,restoreState||s);
+  const jobs=[];
+  for(const j of o.jobs){
+    const name=match(j?.name);
+    if(!name||jobs.some(x=>x.name===name))continue;
+    jobs.push({name,why:field(j.why),gap:field(j.gap),try:field(j.try)});
+    if(jobs.length===3)break;
+  }
+  // Only an explicitly empty list is a recommendation to pause.
+  if(o.jobs.length&&!jobs.length){
+    if(restoreState)return null;
+    throw Error('顾问返回的岗位名称与当前候选不符。原手册已保留，请重试。');
+  }
   return {summary,strengths:lines(o.strengths,4),question:field(o.question),actions:lines(o.actions,5),jobs,provider:field(provider).slice(0,160)||'AI 顾问'};
 }
 function parseReport(str,candidates){
@@ -775,7 +857,7 @@ function manageInput(e){
     s[b.bind]=el.value;touch();refreshPortrait();
     if(step===4){$('planFocus').textContent=targetLabel();updateBudget()}
   }
-  if(el.id==='effort'){s.hours=+el.value;$('hoursLabel').textContent=el.value+' 小时';touch({keepAdvice:true})}
+  if(el.id==='effort'){s.hours=+el.value;$('hoursLabel').textContent=el.value+' 小时';touch({keepAdvice:true});refreshPortrait()}
   if(b.cash){s.cash??={};s.cash[b.cash]=el.value;touch({keepAdvice:true});updateBudget()}
 }
 function onAction(e){
@@ -877,6 +959,7 @@ function onAction(e){
   if(a==='hideCoach'){coach.close();return}
   if(a==='applyAI'&&!trial&&lastPacket?.version===historyVersion){
     syncJournal();
+    adoptActions(lastPacket.packet,savedReport||preview||s.imported);
     preview=lastPacket.packet;savedReport=null;lastPacket=null;dirty=true;coach.close();return viewJournal();
   }
   if(a==='declineAI'){lastPacket=null;return drawMessages()}

@@ -57,6 +57,7 @@ const Finder = (() => {
     ['门店 零售 店长 库存 进销存 补货','商品运营 经营分析助理 零售店长 零售运营专员 门店督导'],
     ['电商 网店 直播带货','电商运营 商品运营 电商主播 跨境电商运营'],
     ['机械 机电 维修 机械设计 工科 自动化','机械设计工程师 工艺工程师 设备维修技术员 工业机器人操作员'],
+    ['机械制图 工程制图 零部件设计 传动设计 solidworks','机械设计工程师'],
     ['电子信息 单片机 嵌入式 硬件 电路 pcb 电气 芯片 物联网 通信工程','设备维修技术员 工业机器人操作员 机械设计工程师 工艺工程师 软件测试工程师'],
     ['土木 土木工程 建筑工程 工程管理 施工员 工程造价 工地 监理','工程造价员 施工项目协调员 工程资料员 建筑设计师 物业管家'],
     ['化工 化学工程 工艺工程 材料科学 高分子 制药 生物医药 实验室 检验检测','工艺工程师 材料测试工程师 质量检验员 科研助理 环境监测员'],
@@ -88,7 +89,16 @@ const Finder = (() => {
   ].map(words);
   const trialSignal={'想再试一次':9,'感兴趣但需要帮助':6,'能做但有点累':-3,'不想再做':-10};
   const fallback=['课程设计师','插花花艺师','经营分析助理','物流调度员','环境监测员'];
-  const genericSkills=new Set(['沟通','客户沟通','记录','观察','检查','服务','协调','协作','解释','倾听','引导','计划','反馈','整理','分类','工艺']);
+  // A role's full skill list is useful in its description, but generic tasks
+  // must not increase its rank or steer blind practice on their own.
+  const genericSkills=new Set(words(
+    '沟通 客户沟通 记录 观察 检查 服务 协调 协作 解释 倾听 引导 计划 反馈 整理 分类 工艺 '+
+    '验证 核对 复核 核实 核查 核验 校验 测试 试验 检验 评估 评测 验收 实验 分析 比较 '+
+    '取舍 追问 归纳 澄清 提问 汇报 表达 鼓励 耐心 专注 细节 研究 识别 判断 优先级 '+
+    '流程 经营 操作 执行 复盘 跟进 组织 安排 协同 维护 指导 展示 统筹 考核 结构 模型 '+
+    '跨部门协调 团队协作 项目协同 项目推进 现场协调 数据整理 数据核对 数据检查 数据记录 问题分析'
+  ));
+  const specificSkill=term=>typeof term==='string'&&term.length>=2&&!genericSkills.has(term);
   const strictLicensed=new Set(['临床医师','护士','药师','兽医师']);
   const medicalContext=/医疗|医学|医生|医师|从医|临床|护理|护士|药学|药师|制药|生物医药|医院|诊所|康复|康养/;
   const veterinaryContext=/兽医(?:师)?|动物医学|宠物医(?:疗|院|生)|畜牧/g;
@@ -263,11 +273,10 @@ const Finder = (() => {
     const target=info.targets.has(j.name);
     const terms=wants.filter(([,r])=>r.has(j.name)).map(([term])=>term);
     const b=terms[0];
-    const allSkills=words(j.skills);
-    const cSpecific=marked(allSkills.filter(w=>!genericSkills.has(w)),positive);
-    const c=cSpecific||((wanted.length||a||b||focus)?marked(allSkills,positive):undefined);
+    const skills=words(j.skills).filter(specificSkill);
+    const c=marked(skills,positive);
     const relevant=feedback.filter(t=>t.roles.length?t.roles.includes(j.name)
-      :[t.task,...words(t.skills)].some(x=>x&&[j.name,...allSkills].includes(x)));
+      :[t.task,...words(t.skills)].some(x=>x===j.name||skills.includes(x)));
     const preferred=relevant.find(t=>trialSignal[t.feeling]>0);
     const avoided=relevant.find(t=>trialSignal[t.feeling]<0);
     if(strictLicensed.has(j.name)&&!focus&&self.every(x=>x===null)&&!preferred&&!medicalEvidence(j.name,positive))return;
@@ -310,7 +319,10 @@ const Finder = (() => {
     const selected=[],covered=new Set(),sectors=new Set();
     while(selected.length<5&&pool.length){
       let best=-1,value=-Infinity;
+      // Diversity can reorder plausible matches, not displace them with filler.
+      const hasMatch=pool.some(row=>row.rank>0);
       pool.forEach((row,i)=>{
+        if(hasMatch&&row.rank<=0)return;
         const match=row.job.activities.some(k=>info.like.includes(k)&&!covered.has(k));
         const score=row.rank+(match?4:0)-(sectors.has(row.job.sector)?3:0)
           -(row.rank===0?row.fallbackIndex/100:0);
@@ -374,6 +386,6 @@ const Finder = (() => {
     if(Number.isFinite(hours)&&hours>=.5&&hours<=112)p.hours=hours;
     return C.validate(p);
   }
-  return {pick,report,redact,preferences,hasTerm};
+  return {pick,report,redact,preferences,hasTerm,specificSkill};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=Finder;

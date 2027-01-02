@@ -204,3 +204,26 @@
 .t-main:has(.desk-list) .t-content{animation:none}
 #trail .t-content:has(.work-question) .end-row{margin-top:15px;padding-top:14px}
 @media(max-width:760px){.work-grid th:first-child{width:24%}.work-grid :is(th,td){padding:3px}#trail .work-grid input[type=text]{font-size:16px}}
+
+/* Current role, related practice and alternative occupations */
+#directionChoices:empty{display:none}
+#directionChoices .t-title{margin-top:17px}
+.career-trial button{margin-top:10px}
+.role-summary{background:#e9efe3;border-radius:16px;padding:24px;margin:22px 0 30px}
+.role-summary h2,.direction-title{font-size:clamp(23px,2vw,29px)}
+.role-summary h2{margin:4px 0 10px}
+.role-summary p+p,.role-summary .t-group{margin-top:10px}
+.role-summary .role-verdict{font-weight:600}
+.role-summary .driver-question{margin:18px 0 9px;font-weight:600}
+.direction-title{margin:30px 0 12px}
+.career-paths{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}
+.career-paths article{padding:16px;border:1px solid var(--line);background:var(--silk);border-radius:12px}
+.career-paths h3{font-size:18px;margin-bottom:7px}
+.career-paths p{font-size:14px;color:var(--muted)}
+#trail .career-paths details{margin-top:7px}
+.career-paths summary{color:var(--main)}
+.career-paths button{margin-top:10px}
+@media(max-width:920px){.career-paths{grid-template-columns:1fr}.role-summary{padding:17px}}
+#coach .fit-note{font-size:14px;line-height:1.5;padding:9px 12px;background:var(--soft);border-radius:9px}
+#coach:has(.fit-note){overflow-y:auto}
+#coach:has(.fit-note) .messages{min-height:130px}

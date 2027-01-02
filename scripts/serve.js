@@ -21,7 +21,7 @@ async function readBody(req){
   try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw bad();}
   if(!object(body)||Object.keys(body).some(k=>!['mode','context','question','history'].includes(k)))throw bad();
   const {mode,context,question='',history=[]}=body;
-  if(!['ask','reflect','report','check'].includes(mode)||!object(context)||typeof question!=='string'||
+  if(!['ask','reflect','report','fit','check'].includes(mode)||!object(context)||typeof question!=='string'||
     question.length>8000||!Array.isArray(history)||history.length>24||
     history.some(t=>!object(t)||!['user','assistant'].includes(t.role)||typeof t.text!=='string'))throw bad();
   return {mode,context,question,history:history.map(({role,text})=>({role,text}))};
@@ -108,8 +108,9 @@ function createBridge({
       if(typeof message!=='string'||!message.trim())throw bad();
       if(Buffer.byteLength(message)>320*1024)throw tooLarge();
       const text=await model.reply(message,controller.signal,{
-        conversation:h['x-compass-conversation'],blind:body.context.blind===true,
-        resume:h['x-compass-bind']==='1',continuing:h['x-compass-continue']==='1'
+        conversation:body.mode==='fit'?randomBytes(16).toString('hex'):h['x-compass-conversation'],
+        blind:body.mode==='fit'||body.context.blind===true,
+        resume:body.mode!=='fit'&&h['x-compass-bind']==='1',continuing:body.mode!=='fit'&&h['x-compass-continue']==='1'
       });
       if(controller.signal.aborted)throw timeout();
       reply(200,{text});

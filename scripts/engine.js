@@ -57,6 +57,21 @@ const Compass = (() => {
     if(v.some((x,i)=>x==null&&w[i]>0))return null;
     return v.reduce((s,x,i)=>s+(x??0)*w[i],0)/100;
   }
+  const roleKey=name=>name.normalize('NFKC').toLowerCase().replace(/\s/g,'');
+  const partsOf=j=>sub.map((a,i)=>average(j.scores.slice(3*i,3*i+3),a));
+  // Imported reports may still put the current role in jobs. Keep its evidence
+  // while removing it from all boards without mutating the original document.
+  function separateCurrent(p){
+    if(!p?.currentRole)return p;
+    const key=roleKey(p.currentRole),same=name=>roleKey(name)===key;
+    const previous=p.jobs.find(j=>same(j.name));
+    const jobs=p.jobs.filter(j=>!same(j.name)).map(j=>
+      j.near?.some(same)?{...j,near:j.near.filter(name=>!same(name))}:j);
+    const next={...p,jobs};
+    if(previous&&!p.currentAssessment)next.currentAssessment={...previous,name:p.currentRole};
+    if(!jobs.length&&!p.hold)next.hold='目前只有现有职业的记录。再试一种不同的工作，补充比较依据。';
+    return next;
+  }
   function validate(p){
     check(p?.version===1 && val(p.title)&&val(p.summary),'需要 version 1、title 和 summary');
     check(val(p.stage)&&Object.hasOwn(stages,p.stage),'未知 stage，可用 '+Object.keys(stages).join('、'));
@@ -67,10 +82,23 @@ const Compass = (() => {
     for(const k of ['profile','questions','actions','actionHistory','history','sources','trials','completed'])if(p[k]!=null)check(list(p[k]),k+' 应为文字数组');
     if(p.hours!=null)check(inRange(p.hours,0.5,112),'hours 应为每周有效小时数');
     check(Array.isArray(p.jobs),'jobs 应为数组');
-    if(!p.jobs.length)check(val(p.hold),'没有候选时用 hold 解释如何继续探索');
+    if(p.currentRole!=null)check(val(p.currentRole)&&p.currentRole.length<=180,'currentRole 应为职业名称');
+    if(p.careerIntent!=null)check(['','deepen','switch','change','unsure','explore'].includes(p.careerIntent)&&(!p.careerIntent||p.currentRole),'职业探索意愿无效');
+    if(p.careerPaths!=null){
+      check(Array.isArray(p.careerPaths)&&p.careerPaths.length<=12&&(!p.careerPaths.length||p.currentRole),'同职业方向须关联现有职业，最多 12 条');
+      const paths=new Set();
+      for(const r of p.careerPaths){
+        check(val(r?.name)&&r.name.length<=180&&val(r.work)&&r.work.length<=1200&&val(r.try)&&r.try.length<=1200,'同职业方向需要名称、日常工作和验证任务');
+        check(!paths.has(roleKey(r.name)),'同职业方向名称重复');paths.add(roleKey(r.name));
+      }
+    }
+    if(p.currentAssessment!=null)check(p.currentRole&&p.currentAssessment.name===p.currentRole,'现职评估须与现有职业同名');
+    if(!p.jobs.length)check(val(p.hold)||p.currentRole,'没有候选时用 hold 解释如何继续探索');
     const seen=new Set();
-    for (const j of p.jobs){
-      check(val(j?.name)&&!seen.has(j.name),'候选名称为空或重复'); seen.add(j.name);
+    for(const j of p.jobs){
+      check(val(j?.name)&&!seen.has(j.name),'候选名称为空或重复');seen.add(j.name);
+    }
+    for(const j of p.currentAssessment?[...p.jobs,p.currentAssessment]:p.jobs){
       check(vector(j.scores,12),j.name+' 需要12项 0 到 100 的分值，缺失用 null');
       check(val(j.gate)&&Object.hasOwn(gates,j.gate),j.name+' 的 gate 无效');
       check(['初步','一般','较强'].includes(j.trust)&&val(j.why)&&val(j.gap)&&val(j.try),j.name+' 须有 trust、why、gap 和 try');
@@ -97,12 +125,12 @@ const Compass = (() => {
       check(m.flow.reduce((s,x)=>s+x[0],0)<=36,'flow 最多 36 个月，最长情景不外推');
       if(m.route!=null)check(Number.isInteger(m.route)&&p.routes?.[m.route]&&m.flow.length>=2&&p.hours,'联动收入需要有效的 route 序号、每周工时和至少两段现金流');
     }
-    return p;
+    return separateCurrent(p);
   }
   function ranks(p,w=p.weights??stages[p.stage]){
     weights(w);
-    const jobs=p.jobs.map(j=>{
-      const parts=sub.map((a,i)=>average(j.scores.slice(3*i,3*i+3),a));
+    const jobs=separateCurrent(p).jobs.map(j=>{
+      const parts=partsOf(j);
       const total=average(parts,w);
       const earn=j.earn?average(j.earn,[25,20,20,15,10,10]):null;
       return {...j,parts,total,earnIndex:earn};
@@ -160,6 +188,6 @@ const Compass = (() => {
     }
     return {...m,flow,months};
   }
-  return {stages,axes,dims,labels,gates,sub,validate,weights,ranks,timeline,cash,schedule,weeklyText,withHours};
+  return {stages,axes,dims,labels,gates,sub,validate,separateCurrent,partsOf,weights,ranks,timeline,cash,schedule,weeklyText,withHours};
 })();
 if(typeof module!=='undefined') module.exports=Compass;

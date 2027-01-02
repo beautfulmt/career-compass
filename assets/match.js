@@ -212,13 +212,107 @@ const Finder = (() => {
     return text.replace(new RegExp(pattern,'gi'),key=>paused.has(titles.get(key.toLowerCase()))?'，':key);
   }
   const student=s=>s.stage==='在校探索'||s.stage==='应届求职';
-  function preferences(s={},directory=[],latest=latestByRole(trialFeedback(s))){
+  const blinded=Symbol('independent search');
+  const years=/(?<!\d)(?:近|超过|已有|约)?(?:\d{1,2}(?:\.\d+)?|[一二两三四五六七八九十]{1,3})\s*(?:多|余|来|[+＋])?(?:年(?!级|度)|years?\b|yrs?\b)(?:半|多|余)?(?:\s*[+＋的])?(?:\s*(?:工作|从业|任职|岗位|行业))?(?:\s*(?:经验|经历|年限|工龄|资历))?了?/gi;
+  const positionPrefix=/^(?:我|本人|原来|过去|现在|目前|上份|上一份|当前|工作|职业|岗位|在职|现职|职务|有|经验|从业|工龄|资历|之前|以前|一直|曾经|曾|已经|是|现任|任职|任|一名|做|过|当|干|从事|担任|了|的|高级|资深|初级|中级|首席|[bc]端|[\s:：·、/()（）-])*$/i;
+  const employer=/(?:公司|集团|团队|行业|平台|教育|教育科技|零售|电商|金融|互联网|软件|游戏|制造|医疗|传媒|酒店|门店)(?:的|做|从事|担任|当|资深|高级|[bc]端|\s)*$/i;
+  const roleIndex=new WeakMap(),roleMasks=new WeakMap();
+  function titles(directory){
+    if(!roleIndex.has(directory)){
+      const all=directory.flatMap(job=>names(job).map(alias=>({job,alias}))).sort((a,b)=>b.alias.length-a.alias.length);
+      roleIndex.set(directory,all);
+    }
+    return roleIndex.get(directory);
+  }
+  const normalized=t=>t.normalize('NFKC').replace(/\b([bc]|ai)\s+(?=[\u4e00-\u9fff])/gi,'$1').trim();
+  // An interviewee or teammate is not the person being assessed.
+  function removeOtherTitles(phrase,directory){
+    if(!/观察|协助|帮助|采访|访谈|配合|请教|教会|反映|经常|反馈|找我/.test(phrase))return phrase;
+    for(const {alias} of titles(directory)){
+      if(!hasTerm(phrase,alias))continue;
+      phrase=phrase.replace(termRegex(alias,true),(label,pos)=>{
+        const other=/(?:观察|协助|帮助|采访|访谈|配合|请教|教会)(?:了|过)?\s*$/.test(phrase.slice(0,pos))||
+          /^(?:反馈|反映|找我|经常|来问我)/.test(phrase.slice(pos+label.length));
+        return other?' ':label;
+      });
+    }
+    return phrase;
+  }
+  function readTitle(value,directory,explicit){
+    // Older v1 reports prefixed this field. A tenure separates the title
+    // from any description following it, even without a comma.
+    const part=normalized(value).replace(/^学习或工作背景\s*·\s*/,'').replace(years,'·').trim();
+    if(!part)return;
+    for(const {job,alias} of titles(directory)){
+      const hit=termRegex(alias).exec(part);
+      if(!hit)continue;
+      const left=part.slice(0,hit.index),right=part.slice(hit.index+alias.length).trim();
+      if(!positionPrefix.test(left)&&(!employer.test(left)||/专业|实习|想|喜欢|目标|招聘|计划|打算|考虑|请教|合作|对接|帮助|同事/.test(left)))continue;
+      if(!positionPrefix.test(right)&&!/^(?:[（()）/·:：-]|岗位|岗$|工作|经验|从业|至今|一职|主要|负责|一直|擅长|做了|转向|想转|不想|想做|不打算|最近|平时|日常)/.test(right)&&!names(job).some(n=>n.toLowerCase()===right.toLowerCase()))continue;
+      if(!explicit&&/^(?:专业|本科|实习|培训|考试|课程|证书|岗位要求|工作坊)/.test(right))continue;
+      return {name:job.name,alias,job};
+    }
+  }
+  function current(s={},directory=[]){
+    if(s[blinded]||student(s))return null;
+    const raw=clean(s.currentRole).split('，')[0].trim();
+    const background=clean(s.background);
+    let role;
+    if(raw){
+      role=readTitle(raw,directory,true);
+      const name=normalized(raw).replace(years,'').trim().slice(0,180);
+      if(!role&&name&&!/^(?:无|暂无|没有|无业|待业|未就业|不确定|学生|未填写)$/.test(name))role={name,alias:name,job:null};
+    }else{
+      for(const part of background.split('，')){
+        const found=readTitle(part,directory,false);
+        if(!found)continue;
+        if(!role||/^(?:我)?(?:现任|现在|当前|目前|在职|现职)/.test(part))role=found;
+      }
+    }
+    if(!role)return null;
+    role.background=maskIdentity(background,role,directory);
+    return role;
+  }
+  // Match a longer title first, so a stated goal like “运动数据分析师” survives
+  // when the current title is “数据分析师”.
+  function maskIdentity(value,role,directory=[]){
+    if(typeof value!=='string')return '';
+    if(!role)return redact(value);
+    let mask=roleMasks.get(role);
+    if(!mask){
+      const own=(role.job?names(role.job):[role.name]).map(x=>x.toLowerCase());
+      const related=titles(directory).filter(t=>own.some(n=>t.alias.toLowerCase().includes(n)));
+      const terms=[...new Set([...related.map(t=>t.alias.toLowerCase()),...own])].sort((a,b)=>b.length-a.length);
+      mask={own,re:new RegExp(terms.map(k=>termRegex(k).source).join('|'),'gi')};
+      roleMasks.set(role,mask);
+    }
+    return redact(value).split(/([，,。；;！!?？\n])/).map(part=>{
+      if(!part.trim()||/^[，,。；;！!?？]$/.test(part))return part;
+      const original=normalized(part).replace(/^学习或工作背景\s*·\s*/,'');
+      let out=original.replace(years,' ').replace(mask.re,key=>mask.own.includes(key.toLowerCase())?'\u0001':key);
+      if(out===original)return part;
+      out=out.replace(/(?:(?:高级|资深|初级|中级|首席|[bc]端)\s*)*\u0001/gi,' ').replace(/\s+/g,' ').trim();
+      return positionPrefix.test(out)?'':out;
+    }).join('').replace(/^[，,。；;！!?？\s]+|[，,。；;！!?？\s]+$/g,'').replace(/，+/g,'，');
+  }
+  function blindState(s={},directory=[]){
+    const role=current(s,directory),out={...s,[blinded]:true,focus:''};
+    for(const field of ['currentRole','careerIntent','currentAssessment','careerPaths','driver','pathName','imported'])delete out[field];
+    if(!role)return out;
+    for(const k of ['background','goal','skills','notes','evidence','tiring','limits']){
+      if(typeof s[k]==='string')out[k]=maskIdentity(s[k],role);
+    }
+    // Explicit ratings and completed trials are independent evidence for
+    // local comparison. The caller selects only disclosed fields for AI.
+    return out;
+  }
+  function preferences(s={},directory=[],latest=latestByRole(trialFeedback(s)),role=current(s,directory)){
     const positive=[],negative=[];
     let hasAntecedent=false;
     // Keep the student's major in the profile, but only use it for retrieval by choice.
     const major=student(s)&&['很想','也看其他方向'].includes(s.intent)?s.major:'';
     [major,s.background,s.skills,s.goal,s.notes].forEach((t,i)=>{
-      const add=phrase=>positive.push({phrase,asIntent:i>=3||intent.test(phrase)});
+      const add=phrase=>positive.push({phrase:i===1||i===2?removeOtherTitles(phrase,directory):phrase,asIntent:i>=3||intent.test(phrase)});
       for(const phrase of clean(t).toLowerCase().split('，').flatMap(part=>part.split(transition))){
         if(!phrase.trim()||/^(?:我|现在|目前|打算|想|计划|准备|考虑|换工作|换行|转行|转岗|跳槽|了|\s)+$/.test(phrase))continue;
         const match=refusal.exec(phrase);
@@ -267,8 +361,8 @@ const Finder = (() => {
     }
     const paused=new Set(excluded);
     for(const [name,t] of latest)if(trialSignal[t.feeling]<0)paused.add(name);
-    const independent=positive.filter(p=>!p.asIntent).map(p=>p.phrase);
-    const goals=positive.filter(p=>p.asIntent).map(p=>p.phrase).join('，');
+    const independent=positive.filter(p=>!p.asIntent).map(p=>maskIdentity(p.phrase,role));
+    const goals=positive.filter(p=>p.asIntent).map(p=>maskIdentity(p.phrase,role)).join('，');
     return {positive:[...independent,usableIntent(goals,directory,paused)].filter(Boolean).join('，'),negative:refused,excluded,reject};
   }
   function trialFeedback(s){
@@ -299,15 +393,16 @@ const Finder = (() => {
   function signals(s,directory){
     const dislike=active(s.dislike,labels),like=active(s.like,labels).filter(k=>!dislike.includes(k));
     const feedback=trialFeedback(s),latest=latestByRole(feedback);
-    const {positive,negative,excluded,reject}=preferences(s,directory,latest);
-    return {like,dislike,feedback,latest,positive,negative,excluded,reject,
-      wants:matches(positive),targets:namedJobs(clean(s.goal).toLowerCase(),directory),
+    const role=current(s,directory);
+    const {positive,negative,excluded,reject}=preferences(s,directory,latest,role);
+    return {like,dislike,feedback,latest,positive,negative,excluded,reject,role,
+      wants:matches(positive),targets:namedJobs(clean(maskIdentity(s.goal,role)).toLowerCase(),directory),
       priorities:active(s.priority,Object.keys(values))};
   }
-  function assess(j,s,info){
+  function assess(j,s,info,review=false){
     const {like,dislike,positive,negative,wants,excluded,reject}=info;
-    const focus=names(j).includes(s.focus);
-    if(excluded.has(j.name)&&(!focus||names(j).some(x=>reject.has(x))||marked(jobTerms(j),negative)))return;
+    const focus=!review&&j.name!==info.role?.name&&names(j).includes(s.focus);
+    if(!review&&excluded.has(j.name)&&(!focus||names(j).some(x=>reject.has(x))||marked(jobTerms(j),negative)))return;
     const direct=labels.filter(k=>core[k].has(j.name));
     const related=labels.filter(k=>!direct.includes(k)&&activities[k][1].test([j.name,j.work,j.skills].join(' ')));
     const tags=direct.concat(related);
@@ -324,7 +419,7 @@ const Finder = (() => {
     const preferred=latest&&trialSignal[latest.feeling]>0?latest:null;
     const question=questionFor(latest,j.name);
     const compare=question&&(target||!latest.blind&&latest.focus===j.name);
-    if(strictLicensed.has(j.name)&&!focus&&self.every(x=>x===null)&&!preferred&&!medicalEvidence(j.name,positive))return;
+    if(!review&&strictLicensed.has(j.name)&&!focus&&self.every(x=>x===null)&&!preferred&&!medicalEvidence(j.name,positive))return;
     const evidence=[];
     let rank=0;
     if(focus&&!question){rank+=24;evidence.push('你希望重点了解这个方向');}
@@ -354,7 +449,7 @@ const Finder = (() => {
     if(concern.length){rank-=concern.reduce((n,k)=>n+(direct.includes(k)?14:6),0);warn.push('包含你想少做的「'+concern.join('、')+'」');}
     if(question)warn.push('这次感受只对应一个工作片段，先换个场景复验');
     if(excluded.has(j.name))warn.push('与你提到的排斥方向有交集');
-    if(!focus&&!compare&&(warn.length&&rank<=0||self[0]!==null&&self[0]<=25))return;
+    if(!review&&!focus&&!compare&&(warn.length&&rank<=0||self[0]!==null&&self[0]<=25))return;
     const reason=question?'待核实。'+question:evidence.length?evidence.slice(0,2).join('，')+'。':'跨领域对照体验，看看这件事是否吸引你。';
     const first=direct.some(k=>like.includes(k));
     const estimate=wanted.length&&!question?(warn.length?50:first?75:50):null;
@@ -365,7 +460,8 @@ const Finder = (() => {
   function choose(s,directory,info){
     const all=directory.map(j=>assess(j,s,info)).filter(Boolean);
     // Reserve a comparison slot for a disputed goal, without turning it into a recommendation.
-    const pending=all.find(row=>row.question&&row.focus)||all.find(row=>row.compare);
+    const other=row=>row.job.name!==info.role?.name;
+    const pending=all.find(row=>other(row)&&row.question&&row.focus)||all.find(row=>other(row)&&row.compare);
     const pool=all.filter(row=>!row.question);
     const selected=[],covered=new Set(),sectors=new Set();
     while(selected.length<(pending?4:5)&&pool.length){
@@ -380,7 +476,9 @@ const Finder = (() => {
         if(score>value){best=i;value=score;}
       });
       const choice=pool.splice(best,1)[0];
-      selected.push(choice);
+      // Diversity is computed on the same neutral sequence, then the
+      // current occupation moves to its own assessment and frees a slot.
+      if(other(choice))selected.push(choice);
       choice.job.activities.forEach(k=>covered.add(k));
       sectors.add(choice.job.sector);
     }
@@ -399,12 +497,35 @@ const Finder = (() => {
       clues.push(estimate===75?'兴趣暂估 75，选中了该岗位的主要活动。可用自己对岗位的评价替换。':'兴趣暂估 50，只有部分活动重合，或存在不想做的部分。');
     }
     if(self.some(x=>x!=null))clues.push('岗位自评包含'+self.map((x,i)=>x===null?'':['兴趣','工作方式','价值观'][i]).filter(Boolean).join('、')+'。');
-    const near=words(j.adjacent).filter(x=>!info.excluded.has(x));
+    const near=words(j.adjacent).filter(x=>x!==info.role?.name&&!info.excluded.has(x));
     const art=/维修|机械|设备|装配/.test(j.name)?3:['动手制作','自然观察'].includes(j.activities[0])?2:j.activities[0]==='研究技术'?3:
       ['分析规律','细致核对'].includes(j.activities[0])?0:1;
     return {name:j.name,art,gate:'unknown',trust:'初步',scores,why:j.reason+'主要工作是'+j.work+'。',
       gap:[...warn,'日常消耗可能来自'+j.drain,'实际要求需核对'].join('。')+'。',
       try:j.trial,evidence:clues.concat(['先用小样检验「'+j.skills+'」，不要把兴趣当作熟练度。']),near};
+  }
+  function assessCurrent(s={},directory=[],info=signals(s,directory)){
+    if(!info.role)return null;
+    const {name,job}=info.role;
+    const row=job&&assess(job,s,info,true);
+    const card=row?jobCard(row,info):{name,gate:'unknown',trust:'初步',scores:[...scoreSet(s,{name}),...Array(9).fill(null)],
+      why:'还缺少这份工作的具体任务和反馈。',gap:'请记录哪一步最消耗你，以及它出现的频率。',
+      try:'选一项每周都会做的任务，用一次交付和反馈核对能力，再记录是否愿意重复。',evidence:[],near:[]};
+    if(row&&!row.evidence.length&&!row.question)card.why='仅凭岗位和年限无法判断适合度。请回想你是否愿意经常做这类任务。'+job.work+'。';
+    const check=s.checks?.[name];
+    if(check&&Object.hasOwn(C.gates,check.gate)&&clean(check.memo)&&Array.isArray(check.values)&&check.values.length===9&&
+      Array.from(check.values).every(v=>v===null||Number.isFinite(v)&&v>=0&&v<=100)){
+      card.gate=check.gate;
+      card.scores.splice(3,9,...check.values);
+      card.evidence.push('你提供的核对依据 · '+clean(check.memo));
+    }
+    if(info.excluded.has(name)||check?.gate==='blocked'){
+      card.gate='blocked';
+      card.why='你已标明这份工作或相关条件不合适。可以保留擅长的任务，比较其他做法。';
+    }else if(row?.question){
+      card.why=row.question;
+    }
+    return card;
   }
   function practice(j,priority){
     return {name:'试做 · '+j.name,trade:'只估算试做用时，不含入职准备。'+(priority?'重点'+values[priority]+'。':'记录愿意继续和最想交给别人的部分。'),
@@ -423,7 +544,7 @@ const Finder = (() => {
     const stage=typeof s.stage==='string'&&Object.hasOwn(C.stages,s.stage)?s.stage:'均衡';
     const profile=[student(s)&&clean(s.major)&&'专业与年级 · '+clean(s.major),
       student(s)&&clean(s.intent)&&'本专业就业意愿 · '+clean(s.intent),
-      clean(s.background)&&'学习或工作背景 · '+clean(s.background),
+      clean(info.role?.background??s.background)&&'学习或工作背景 · '+clean(info.role?.background??s.background),
       like.length&&'想多做 · '+like.join('、'),dislike.length&&'想少做 · '+dislike.join('、'),
       priorities.length&&'在意 · '+priorities.join('、'),clean(s.goal)&&'当前目标 · '+clean(s.goal),
       clean(s.skills)&&'自述经历 · '+clean(s.skills),clean(s.notes)&&'个人补充 · '+clean(s.notes)].filter(Boolean);
@@ -436,6 +557,10 @@ const Finder = (() => {
       questions:lead?['如果「'+lead.drain+'」每周都会出现，你还愿意继续吗？','上次做类似任务时，哪些环节是你独立完成的？']:['最近一次做什么事情时，你愿意多花十分钟？'],
       actions:lead?['7 天内 · 完成一次纸面模拟。'+lead.trial,'30 天内 · 为「'+lead.entry+'」准备一个可核对的样稿或步骤说明。','90 天内 · 核实岗位条件，结合第二次试做决定深入或换方向。']:['挑一件想尝试的任务，记录愿意再做与想跳过的部分。'],
       sources:['依据本次选择和内置工作任务档案生成。兴趣暂估仅供探索，未核实当地招聘、收入或准入资格。']};
+    if(info.role){
+      p.currentRole=info.role.name;
+      p.currentAssessment=assessCurrent(s,directory,info);
+    }
     if(pending){
       p.questions.unshift(pending.question);
       if(!lead){
@@ -449,6 +574,6 @@ const Finder = (() => {
     if(Number.isFinite(hours)&&hours>=.5&&hours<=112)p.hours=hours;
     return C.validate(p);
   }
-  return {pick,report,redact,preferences,conflict,hasTerm,specificSkill};
+  return {pick,report,redact,preferences,conflict,hasTerm,specificSkill,current,maskIdentity,blindState,assessCurrent};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=Finder;

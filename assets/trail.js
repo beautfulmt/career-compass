@@ -36,6 +36,8 @@ const events=[
 const imgs=[0,1,2,3,4,5,6,7,8,9,10,11];
 const priorities=['创造价值','稳定收入','自主安排','持续成长','生活平衡','专业认可'];
 const feelings=['想再试一次','感兴趣但需要帮助','能做但有点累','不想再做'];
+const directions={deepen:'继续深耕',switch:'同岗位换赛道',change:'探索其他职业',unsure:'先判断是否适合',explore:'都想看看'};
+const drivers=['依然喜欢','更多是熟练','两者都有','还说不清'];
 const text=(v,n=2400)=>typeof v==='string'?v.trim().slice(0,n):'';
 const strings=(x,n=30)=>Array.isArray(x)?x.slice(0,n).map(y=>text(y,700)).filter(Boolean):[];
 // Do not feed a student's major or a constraint back into the matcher's free text.
@@ -53,11 +55,11 @@ const fullProfile=p=>(p.profile||[]).join('。');
 const matchesProfile=(value,p)=>[splitProfile(p).background,fullProfile(p),fullProfile(p).replace(/。{2,}/g,'。')].some(v=>text(v)===text(value));
 function currentField(state,key){
   const value=state[key],old=state.imported;
-  if(key==='goal'&&old&&studentStage(old)&&value===text(old.summary)){
+  if(key==='goal'&&old&&(studentStage(old)||old.currentRole)&&value===text(old.summary)){
     const line=old.profile?.find(x=>x.startsWith('当前目标 · '));
     if(line)return text(line.slice('当前目标 · '.length));
     // A previous offline recommendation is not the student's stated goal.
-    if(old.sources?.some(x=>x.includes('内置工作任务档案生成')))return '';
+    if(old.currentRole||old.sources?.some(x=>x.includes('内置工作任务档案生成')))return '';
   }
   const fromProfile=old&&(key==='background'&&matchesProfile(value,old)||key==='goal'&&value===text(old.summary));
   return fromProfile?C.weeklyText(value,state.hours):value;
@@ -97,7 +99,7 @@ function dropDraft(){
   try{draftStore?.removeItem(draftKey)}catch{draftStore=null}
 }
 function reset(){
-  return {stage:'均衡',mode:'深度版',background:'',goal:'',tiring:'',evidence:'',limits:'',major:'',intent:'',like:[],dislike:[],skills:'',priority:[],notes:'',focus:'',reject:[],trials:[],hours:8,ratings:Object.create(null),checks:Object.create(null),imported:null,progress:[],recap:[],completed:[]};
+  return {stage:'均衡',mode:'深度版',currentRole:'',careerIntent:'',driver:'',pathName:'',background:'',goal:'',tiring:'',evidence:'',limits:'',major:'',intent:'',like:[],dislike:[],skills:'',priority:[],notes:'',focus:'',reject:[],trials:[],hours:8,ratings:Object.create(null),checks:Object.create(null),imported:null,progress:[],recap:[],completed:[]};
 }
 s=reset();
 function message(t){clearTimeout(toastTimer);$('toast').textContent=t;toastTimer=setTimeout(()=>$('toast').textContent='',3400)}
@@ -110,7 +112,7 @@ function touch({keepAdvice=false}={}){dirty=true;savedReport=null;if(!keepAdvice
 function toggle(a,x){const i=a.indexOf(x);if(i<0)a.push(x);else a.splice(i,1)}
 function modeName(){return s.mode||modes[1]}
 function home(){
-  const resume=s.progress.length||trial||s.background||s.like.length||s.goal||s.priority.length||s.major||s.stage!=='均衡';
+  const resume=s.progress.length||trial||s.currentRole||s.background||s.like.length||s.goal||s.priority.length||s.major||s.stage!=='均衡';
   const next=trial?2:Math.min(4,s.progress.length?Math.max(...s.progress)+1:(s.like.length?1:0));
   const cta=resume?act('page:'+next,'继续探索  →','red'):boot.seed?act('seed','接着上次，去做盲测  →','red'):act('page:0','开始探索  →','red');
   return `<div class="t-intro"><div class="t-head"><div><h1>去看看，哪种工作适合你？</h1>
@@ -126,8 +128,10 @@ function profile(){
 
   const last=s.trials.at(-1);
   const top=s.like.filter(x=>!s.dislike.includes(x)).slice(0,4);
+  const role=current();
   return `<div class="t-row"><h3>我的画像</h3><small>${s.progress.length} / 5 站</small></div>
     <div class="t-meter"><i style="width:${s.progress.length*20}%"></i></div>
+    ${role?line('职业起点',[role.name,directions[s.careerIntent]].filter(Boolean).join(' · ')):''}
     ${line('想弄清',currentField(s,'goal')||'还在探索，先凭直觉选。')}${line('愿意多做',top.join('、'))}
     ${line('想少做',s.dislike.join('、'))}${line('优先考虑',s.priority.slice(0,2).join('、'))}
     ${line('已经试过',last?last.task+' · '+last.feeling:'')}${line('我的补充',s.notes.slice(0,95))}
@@ -135,13 +139,33 @@ function profile(){
     <div class="t-group">${act('correct','补充或纠正')}${online?act('reflect','请 AI 解读','go'):act('localGuide','查看本地线索','go')}</div>`;
 }
 function footer(nextLabel='下一站',other=''){return `<div class="end-row">${act('page:'+(step-1),step?'上一步':'地图','bare')}<div class="t-group">${other}${act('next',nextLabel+'  →','go')}</div></div>`}
+function current(state=s){
+  return studentStage(state)?null:Finder.current(background(state),directory);
+}
+function isCurrent(name,role){
+  if(!role||!name)return false;
+  const key=x=>x.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
+  return [role.name,...(role.job?.aliases||'').split('、')].some(x=>x&&key(x)===key(name));
+}
+function directionChoices(){
+  const role=current();
+  if(!role)return '';
+  return `<div class="t-title">接下来，你想怎么探索「${esc(role.name)}」？</div>
+    <div class="tagset">${Object.entries(directions).map(([key,label])=>`<button class="${s.careerIntent===key?'tag-on':''}" data-act="direction:${key}" aria-pressed="${s.careerIntent===key}">${label}</button>`).join('')}</div>`;
+}
+function jobField(){
+  return `<label>现在或上一份工作<input type="text" list="occupationsNow" maxlength="180" data-bind="currentRole" placeholder="例如产品经理，也可以自己填写" value="${esc(s.currentRole)}"></label>
+    <datalist id="occupationsNow">${directory.map(j=>`<option value="${esc(j.name)}"></option>`).join('')}</datalist>
+    <div id="directionChoices">${directionChoices()}</div>`;
+}
 function start(){
   const newGrad=['应届求职','在校探索'].includes(s.stage);
   return `${title('01　/　'+modeName(),'你现在站在哪儿？','选最接近当下的状态。不必有实习或工作经验。想不起来的可以先跳过。')}
     ${tags(Object.keys(C.stages),'stage',[s.stage])}
     <div class="t-form">
       ${newGrad?field('major','你学的专业与年级','比如工业设计，大四')+'<div class="t-title">想做专业相关的工作吗？</div>'+tags(['很想','也看其他方向','准备跨专业','还不了解'],'intent',[s.intent]):''}
-      ${field('background',newGrad?'上次小组作业、社团活动或生活里，你主动揽了哪件事？':'现在或上一份工作',newGrad?'比如给室友讲一道题，或一个人把出游路线排好':'岗位、行业、工作年限都可以')}
+      ${newGrad?'':jobField()}
+      ${field('background',newGrad?'上次小组作业、社团活动或生活里，你主动揽了哪件事？':'在哪个行业做了多久？主要负责什么？',newGrad?'比如给室友讲一道题，或一个人把出游路线排好':'如在线教育 5 年，访谈用户、设计和改进直播课堂')}
       ${field('goal','这次最想弄清什么？','比如，我擅长什么，还能做哪些工作？')}
       ${field('skills',newGrad?'同学最常请你帮什么忙？上次你怎么做的？':'身边人常请你帮忙解决什么？上次你怎么做的？',newGrad?'比如把复习资料讲明白，后来同学能自己解题了':'选一件你亲手完成的小事，写下结果或反馈。',true)}
       <details class="work-more" ${s.mode!=='轻量版'?'open':''}><summary>再想两个生活片段</summary>
@@ -162,12 +186,17 @@ function order(){
   return `<p class="t-small" style="margin-top:16px">拖动或点箭头，最重要的放在最上面。</p>${s.priority.map((x,i)=>`<div class="rankpick" draggable="true" data-idx="${i}"><span class="num">${i+1}</span><strong>${x}</strong><button aria-label="上移${x}" ${i?'':'disabled'} data-act="up:${i}">↑</button><button aria-label="下移${x}" ${i===s.priority.length-1?'disabled':''} data-act="down:${i}">↓</button></div>`).join('')}`;
 }
 function jobDirectory(state=s){
-  if(!state.imported)return directory;
+  const role=current(state);
+  if(!state.imported&&(!role||role.job))return directory;
   // Imported occupations may be more specific than a built-in title.
-  const extra=state.imported.jobs.filter(j=>!directory.some(r=>r.name===j.name)).map(j=>({
+  const extra=(state.imported?.jobs||[]).filter(j=>!directory.some(r=>r.name===j.name)).map(j=>({
     name:j.name,sector:'导入的方向',work:j.why,drain:j.gap,trial:j.try,entry:j.try,
     skills:'',aliases:'',adjacent:(j.near||[]).join('、')
   }));
+  if(role&&!role.job&&!extra.some(j=>j.name===role.name))extra.push({
+    name:role.name,sector:'现有职业',aliases:'',adjacent:'',skills:'',work:'回忆一项常做的实际任务',
+    drain:'需要反复做但不愿继续的步骤',trial:'选一项你上周完成的核心任务，写出要求与交付物。',entry:'一份脱敏的工作小样'
+  });
   return [...directory,...extra];
 }
 function freshPractice(blind,focus='',activity=''){
@@ -426,6 +455,7 @@ function practicePage(){
         <details><summary>查看这次的决定</summary><p>${esc(last.answer)}</p><p class="t-small">${esc(last.reflection)}</p></details>`:''}
      ${last&&trialCount()<count?'<p class="t-note">可以换一段工作，看看同一种感受还会不会出现。</p>':''}
      <div class="t-group">${act('blind',last?'再来一次盲测':'开始盲测',last?'':'red')}${act('explicit','指定一个职业')}${last&&online?act('reflect','听听 AI 的观察'):''}</div>
+     ${roleTrialOption()}
      ${trialCount()>1||s.imported?.trials?.length?`<details><summary>已体验 ${trialCount()} 次</summary>${list([...(s.imported?.trials||[]),...s.trials.map(t=>t.task+' · '+t.feeling+'。'+t.note)])}</details>`:''}
      ${footer('比较方向')}`;
   }
@@ -459,6 +489,8 @@ function importedExclusions(state=s){
     background:matchesProfile(state.background,old)?'':state.background,
     goal:state.goal===text(old.summary)?'':state.goal};
   const result=Finder.preferences(changes,jobDirectory(state)).excluded;
+  const role=current(state);
+  if(role)for(const name of [role.name,...(role.job?.aliases||'').split('、')])if(name)result.add(name);
   for(const j of old.jobs)if(Finder.conflict(state,j.name))result.add(j.name);
   return result;
 }
@@ -473,22 +505,83 @@ function reconsiderMajor(state){
     !old.routes?.some(r=>!r.name.startsWith('试做 · '))&&!old.money?.some(m=>m.route!=null);
 }
 function picks(state=s){
-  const rows=Finder.pick(background(state),directory);
+  const rows=Finder.pick(comparisonState(state),directory);
   if(!state.imported||reconsiderMajor(state))return rows;
   const jobs=jobDirectory(state);
   const excluded=importedExclusions(state);
-  const prior=state.imported.jobs.filter(j=>!excluded.has(j.name)).map(j=>({
+  const role=current(state);
+  const prior=state.imported.jobs.filter(j=>!excluded.has(j.name)&&!isCurrent(j.name,role)).map(j=>({
     ...jobs.find(row=>row.name===j.name),reason:'来自已导入的职业档案。'
   }));
   return [...prior,...rows.filter(row=>(!prior.length||row.matched)&&!excluded.has(row.name)&&!prior.some(j=>j.name===row.name))].slice(0,Math.max(prior.length,5));
 }
+function roleTrialOption(){
+  const role=current();
+  if(!role||s.careerIntent==='change'||!s.careerIntent||!rolePaths(role).length)return '';
+  return `<div class="t-note career-trial">${esc(CareerPaths.question(s.careerIntent))}
+    ${act('currentTrial','试做一次'+role.name+'的任务')}</div>`;
+}
+function rolePaths(role,state=s){
+  if(!role||Finder.preferences(state,directory).excluded.has(role.name)||Finder.conflict(state,role.name))return [];
+  return CareerPaths.suggest(state,role,directory);
+}
+function comparisonState(state=s){
+  const data=background(state),role=current(state);
+  if(!role)return data;
+  // One path can have a catalog alias, e.g. AI 产品经理 and 人工智能产品经理.
+  // Group after the independent comparison, without changing the blind inputs.
+  const paths=rolePaths(role,state);
+  const grouped=directory.filter(j=>{
+    const candidate={name:j.name,job:j};
+    if(isCurrent(j.name,role)||isCurrent(state.focus,candidate)||state.imported?.jobs.some(x=>isCurrent(x.name,candidate)))return false;
+    if(state.careerIntent==='change'&&role.job)return j.name.endsWith(role.name);
+    return paths.some(p=>isCurrent(p.name,candidate));
+  });
+  return {...data,reject:[...data.reject,...grouped.map(j=>j.name)]};
+}
+function localComparison(state,role){
+  const blind=Finder.blindState(state,directory);
+  const rows=Finder.pick(blind,directory).filter(j=>j.matched&&!Finder.conflict(blind,j.name));
+  if(!rows.length)return '现在还缺少独立线索。补充一次实际交付，或试做一份委托。';
+  if(rows.some(j=>j.name===role.name))return '隐去岗位和年限后，这份工作仍在本地初筛的前五个方向中。';
+  return '隐去岗位和年限后，这份工作未进入本地初筛前五。可以用不同任务再验证。';
+}
+function repeatQuestion(){
+  if(s.careerIntent==='change'||!s.driver)return CareerPaths.question(s.careerIntent);
+  return ({
+    '依然喜欢':'你愿意反复做的是哪一步？换个行业或团队，还能保留这一步吗？',
+    '更多是熟练':'如果换一份工作也能做到同样熟练，你还愿意每天做现在的核心任务吗？',
+    '两者都有':'把“做得顺手”和“做完还想继续”各写一个例子，看看是否指向同一件事。',
+    '还说不清':'下次完成一件熟悉的任务后，记下你想继续钻研的部分和想交给别人的部分。'
+  })[s.driver];
+}
+function careerPanel(role){
+  const state=background(),assessment=Finder.assessCurrent(state,directory);
+  const paths=rolePaths(role),away=s.careerIntent==='change';
+  const value=s.driver?drivers.indexOf(s.driver):-1;
+  const body=`<p>${esc(assessment.why)}</p>
+    <p class="t-small">${esc(assessment.gap)}</p>
+    <div class="driver-question">做这份工作，你更接近哪种感受？</div>
+    <div class="tagset">${drivers.map((x,i)=>`<button data-act="driver:${i}" class="${i===value?'tag-on':''}" aria-pressed="${i===value}">${x}</button>`).join('')}</div>
+    ${s.driver?`<p class="t-small">${esc(repeatQuestion())}</p>`:''}
+    <div class="t-group">${!away&&assessment.gate!=='blocked'?act('currentTrial','试做现职任务'):''}${act('currentRate','核对现职能力','bare')}</div>`;
+  const intro=`<div class="role-summary"><div class="t-eyebrow">现有职业评估</div><h2>${esc(role.name)}</h2>
+    <p class="role-verdict">${esc(localComparison(state,role))}</p>
+    ${away?`<details><summary>回看这份工作中的积累</summary>${body}</details>`:body}</div>`;
+  return intro+(paths.length?`<h2 class="direction-title">${s.careerIntent==='switch'?'换个赛道，保留这份工作':'同一职业的不同方向'}</h2>
+    <div class="career-paths">${paths.map((x,i)=>`<article><h3>${esc(x.name)}</h3><p>${esc(x.work)}</p>
+      <details ${s.pathName===x.name?'open':''}><summary>怎么试</summary><p>${esc(x.try)}</p>
+      ${act('selectPath:'+i,s.pathName===x.name?'移出计划':'加入计划',s.pathName===x.name?'go':'')}</details></article>`).join('')}</div>`:'');
+}
 function compare(){
   const items=picks();
+  const role=current();
   const blocked=jobDirectory().map((j,i)=>s.checks[j.name]?.gate==='blocked'?act('reviewGate:'+i,j.name):'').filter(Boolean);
   const check=Finder.conflict(s,s.focus);
   const typed=!!(s.background||s.goal||s.skills||s.major)&&!s.like.length&&!s.trials.length;
   const unmatched=typed&&items.every(j=>!j.matched&&!s.imported?.jobs.some(x=>x.name===j.name));
-  return `${title('04　/　换个角度','哪种日常值得留下？','这里是值得试的方向。对照入门要求和反复要做的事，再决定能不能接受。')}
+  return `${title('04　/　换个角度','哪种日常值得留下？',role?'先看兴趣、作品和体验，再回看职业经历。岗位名称和工作年限不加分。':'这里是值得试的方向。对照入门要求和反复要做的事，再决定能不能接受。')}
+    ${role?careerPanel(role)+'<h2 class="direction-title">其他值得探索的职业</h2>':''}
     ${check?`<p class="t-note">${esc(check)}</p>`:''}
     <div class="t-form">${field('limits','哪些现实条件不能妥协？','如工作地点、最低收入、能否出差。可留空。')}</div>
     <p class="t-small">在「核对条件」里记录具体依据，标为不符的岗位会移出候选。</p>
@@ -498,13 +591,18 @@ function compare(){
     <div class="t-group">${act('explicit','另找一个方向')}${s.reject.length?act('undo','恢复上个方向'):''}</div>${footer('定个小计划')}`;
 }
 function activeFocus(state){
-  if(!state.focus)return '';
+  if(!state.focus||isCurrent(state.focus,current(state)))return '';
   const {reject,negative}=Finder.preferences(state,jobDirectory(state));
   return Finder.conflict(state,state.focus)||reject.has(state.focus)||Finder.hasTerm(negative,state.focus)?'':state.focus;
 }
 function targetLabel(){
+  const path=selectedPath();
+  if(path)return '这次先试 · '+path.name+'。'+path.try;
   const focus=activeFocus(s);
   return focus?'当前目标 · '+focus:'可以先比较几个方向，暂时不用选定一个。';
+}
+function selectedPath(){
+  return s.pathName&&rolePaths(current()).find(x=>x.name===s.pathName);
 }
 function planning(){
   return `${title('05　/　下一步','先做一件小事','用你能投入的时间，排出第一轮验证计划。')}
@@ -570,10 +668,11 @@ function mergeImported(plan){
   if(!original)return;
   const rejected=importedExclusions();
   const reconsider=reconsiderMajor(s);
-  const kept=original.jobs.filter(j=>!reconsider&&!rejected.has(j.name)).map(job=>{
+  const role=current();
+  const kept=original.jobs.filter(j=>!reconsider&&!rejected.has(j.name)&&!isCurrent(j.name,role)).map(job=>{
     const j={...job,scores:job.scores.slice()};
     if(s.ratings[j.name])j.scores.splice(0,3,...s.ratings[j.name]);
-    if(j.near?.some(name=>rejected.has(name)))j.near=j.near.filter(name=>!rejected.has(name));
+    if(j.near)j.near=j.near.filter(name=>!rejected.has(name)&&!isCurrent(name,role));
     if(j.evidence)j.evidence=j.evidence.slice();
     return j;
   });
@@ -647,7 +746,7 @@ function restoreActions(accepted,stored,imported,report){
   }
 }
 function doc(){
-  const state=background();
+  const state=comparisonState();
   const blocks=Object.keys(s.checks).filter(name=>s.checks[name].gate==='blocked');
   state.reject=[...new Set([...state.reject,...blocks])];
   let plan=Finder.report(state,directory);
@@ -693,12 +792,45 @@ function doc(){
     plan.profile=[...W.portrait(s).map(([k,v])=>redact(k+' · '+v)),...plan.profile];
   }
   if(s.limits.trim())plan.profile.push('现实底线 · '+redact(s.limits));
+  const role=current();
+  if(role){
+    const assessment=plan.currentAssessment;
+    const prior=s.imported?.currentAssessment||s.imported?.jobs.find(j=>isCurrent(j.name,role));
+    if(prior&&isCurrent(prior.name,role)){
+      if(s.checks[role.name]?.imported){
+        assessment.trust=prior.trust;
+        if(prior.earn)assessment.earn=prior.earn.slice();
+      }
+      const original=(prior.evidence||[]).filter(x=>!(/^(隐去岗位和年限后|现在还缺少独立线索|你的判断 · |AI 独立初评 · |结合现职复核 · )/.test(x)||
+        Object.keys(directions).some(intent=>x===CareerPaths.question(intent))));
+      assessment.evidence=[...new Set([...original,...assessment.evidence])];
+    }
+    if(s.careerIntent)plan.careerIntent=s.careerIntent;
+    plan.careerPaths=rolePaths(role);
+    const chosen=selectedPath();
+    const question=repeatQuestion();
+    const clues=[localComparison(background(),role),s.driver&&'你的判断 · '+s.driver,question,
+      preview?.independent&&'AI 独立初评 · '+preview.independent,
+      preview?.crossCheck&&'结合现职复核 · '+preview.crossCheck];
+    assessment.evidence=[...new Set([...clues.filter(Boolean),...assessment.evidence])].slice(0,512);
+    if(!s.focus&&plan.careerPaths.length&&(chosen||['deepen','switch'].includes(s.careerIntent))){
+      const first=chosen||plan.careerPaths[0];
+      plan.title='从'+role.name+'出发，试试'+first.name;
+      if(!preview)plan.summary=first.work+' '+question;
+      if(!preview?.actions?.length)plan.actions=['7 天内 · '+first.try,'30 天内 · 换一份材料独立再做，比较投入感和结果。','90 天后 · 对照实际反馈和长期消耗，决定是否继续。'];
+      const route={name:'试做 · '+first.name,trade:'先验证日常任务是否值得重复，时间只覆盖试做。',steps:[
+        {name:'做一份小样',do:first.try,hours:[1,3],pass:'留下具体作品，写明独立完成和需要提示的环节。'},
+        {name:'复核意愿',do:question,hours:[1,2],pass:'能说清愿意重复和持续消耗的环节。'}]};
+      if(!s.imported?.routes?.length)plan.routes=[route,...(preview?plan.routes.slice(0,1):[])];
+      else if(chosen&&!plan.routes.some(r=>r.name===route.name))plan.routes.push(route);
+    }
+  }
   return C.validate(C.withHours(plan,state.hours));
 }
 function background(state=s){
   const student=studentStage(state);
   return {...state,goal:currentField(state,'goal'),background:currentField(state,'background'),major:student?state.major:'',intent:student?state.intent:'',
-    skills:[state.skills,state.evidence].filter(Boolean).join('。')};
+    skills:[state.skills,state.evidence].filter(Boolean).join('。').replace(/。{2,}/g,'。')};
 }
 function viewJournal(importing=false){
   if(sheet.open)sheet.close();if(coach.open)coach.close();
@@ -753,7 +885,7 @@ function refreshPortrait(){if($('portrait'))$('portrait').innerHTML=profile()}
 // Keep only v1 fields. A valid report may contain unrelated metadata, which must
 // never be forwarded into a new download or restored as app state.
 function safeReport(input){
-  C.validate(input);
+  input=C.validate(input);
   function clean(v){
     if(typeof v==='string'){
       if(v.length>12000)throw Error('档案文字过长，请精简后重试。');
@@ -775,11 +907,15 @@ function safeReport(input){
     if(list.length>512)throw Error('档案列表过长，请精简后重试。');
     return list.map(fn);
   }
-  const p=pick(input,'version title summary stage mode date hold demo weights hours baseline profile trials questions actions actionHistory sources history completed');
-  p.jobs=rows(input.jobs,j=>{
+  const p=pick(input,'version title summary stage mode date hold demo weights hours baseline profile trials questions actions actionHistory sources history completed currentRole');
+  if(input.careerIntent)p.careerIntent=input.careerIntent;
+  function safeJob(j){
     if(j.name.length>180)throw Error('职业名称过长。');
     return pick(j,'name scores gate trust why gap try evidence near art earn');
-  });
+  }
+  p.jobs=rows(input.jobs,safeJob);
+  if(input.currentAssessment)p.currentAssessment=safeJob(input.currentAssessment);
+  if(input.careerPaths)p.careerPaths=rows(input.careerPaths,x=>pick(x,'name work try'));
   if(input.routes)p.routes=rows(input.routes,r=>({
     ...pick(r,'name trade bridge fulltime cut'),
     steps:rows(r.steps,t=>pick(t,'name do pass hours wait'))
@@ -791,7 +927,8 @@ function safeState(data){
   if(!data||typeof data!=='object'||Array.isArray(data))throw Error('请使用保存的职业漫游进度文件。');
   const next=reset();
   if(data.imported!=null)next.imported=safeReport(data.imported);
-  const jobs=next.imported?.jobs||[];
+  const jobs=[...(next.imported?.jobs||[])];
+  if(next.imported?.currentAssessment)jobs.push(next.imported.currentAssessment);
   for(const j of jobs){
     next.ratings[j.name]=j.scores.slice(0,3);
     const values=j.scores.slice(3);
@@ -799,6 +936,11 @@ function safeState(data){
       next.checks[j.name]={values,gate:j.gate,memo:text(j.evidence?.[0]||j.why,500),imported:true};
   }
   for(const k of ['background','goal','skills','notes','major','intent','focus','evidence','tiring','limits'])next[k]=text(data[k]);
+  next.currentRole=redact(text(data.currentRole??next.imported?.currentRole,180)).trim();
+  const intent=data.careerIntent??next.imported?.careerIntent;
+  if(typeof intent==='string'&&Object.hasOwn(directions,intent))next.careerIntent=intent;
+  if(drivers.includes(data.driver))next.driver=data.driver;
+  next.pathName=redact(text(data.pathName,180));
   if(next.imported&&next.background&&next.background===text(fullProfile(next.imported).replace(/。{2,}/g,'。'))){
     // Migrate journeys saved by versions that flattened the entire profile.
     const prior=splitProfile(next.imported);
@@ -818,6 +960,9 @@ function safeState(data){
   if(typeof data.hours==='number'&&data.hours>=0.5&&data.hours<=112)next.hours=data.hours;
   else if(next.imported?.hours)next.hours=next.imported.hours;
   if(data.cash&&typeof data.cash==='object')next.cash=Object.fromEntries(['base','nextPay','gapMonths','cost','side','sideCost'].map(k=>[k,text(data.cash[k],12)]));
+  const role=current(next);
+  if(isCurrent(next.focus,role))next.focus='';
+  if(role&&!role.job)jobs.push({name:role.name});
   for(const j of [...directory,...jobs]){
     const c=data.checks?.[j.name];
     if(c&&!c.imported&&text(c.memo)&&typeof c.gate==='string'&&Object.hasOwn(C.gates,c.gate)&&Array.isArray(c.values)&&c.values.length===9&&c.values.every(v=>v===null||Number.isFinite(v)&&v>=0&&v<=100))
@@ -848,11 +993,13 @@ function journeyFile(){
 }
 function receive(data,fromDraft=false){
   if(data?.journey===2){
-    const existing=data.report?safeReport(data.report):null;
+    let existing=data.report?safeReport(data.report):null;
     // Older journey files cached the imported report but not its editable data.
     const legacy=existing&&data.state&&!Object.hasOwn(data.state,'imported')&&
       text(data.state.goal)===text(existing.summary)&&matchesProfile(data.state.background,existing);
     const next=safeState(legacy?{...data.state,imported:existing}:data.state);
+    const role=current(next);
+    if(existing&&role&&(!existing.currentRole||existing.jobs.some(j=>isCurrent(j.name,role))))existing=null;
     const accepted=data.accepted==null?null:safeAdvice(data.accepted,
       picks(next).filter(j=>next.checks[j.name]?.gate!=='blocked'),data.accepted.provider,next);
     if(accepted)restoreActions(accepted,data.accepted,next.imported,existing);
@@ -883,7 +1030,10 @@ function receive(data,fromDraft=false){
     const next=safeState({stage:imported.stage,mode:imported.mode,hours:imported.hours,weights:imported.weights,
       background,major,intent,limits,goal:imported.summary,recap:imported.history,
       completed:imported.completed,progress:[0,1],imported});
-    clearSession();s=next;savedReport=next.imported;viewJournal(true);
+    clearSession();s=next;
+    const role=current();
+    savedReport=role&&(!imported.currentRole||imported.jobs.some(j=>isCurrent(j.name,role)))?null:next.imported;
+    viewJournal(true);
   }
 }
 function reorderList(from,to){
@@ -957,7 +1107,7 @@ function localGuide(){
     contents('本地提示',`<p>${esc(trial.answers.length===2?'回想你最想亲自完成的是哪一步，哪些环节会让你觉得累。':r.hint)}</p>${act('page:2','继续这次体验','go')}`);
     return;
   }
-  const state=background(),report=Finder.report(state,directory),last=s.trials.at(-1);
+  const state=comparisonState(),report=Finder.report(state,directory),last=s.trials.at(-1);
   const paths=report.hold?[]:report.jobs.filter(j=>s.checks[j.name]?.gate!=='blocked'&&!Finder.conflict(s,j.name)).slice(0,2);
   const focus=last?('你在「'+last.task+'」里选了「'+last.feeling+'」。'+last.note):
     s.like.length?('你更愿意做'+s.like.slice(0,3).join('、')+'。先选一项任务，记录自己能独立完成的部分。'):
@@ -977,6 +1127,19 @@ function recentTrials(state){
   const imported=(state.imported?.trials||[]).slice(recent.length-4)
     .map(record=>({source:'导入档案',record:text(redact(record),1200)}));
   return [...imported,...recent];
+}
+// Only evidence goes into the first request. Do not inherit a previous
+// conversation, a preselected list, a resume heading or the user's question.
+function independentContext(){
+  const v=background(),role=current();
+  if(!role||trial)return null;
+  const blind=Finder.blindState(v,directory);
+  const prior=s.imported&&matchesProfile(v.background,s.imported)?s.imported.profile:null;
+  const evidence={like:blind.like,dislike:blind.dislike,priority:blind.priority,
+    work:prior?prior.filter(x=>!x.startsWith('当前目标 · ')).join('。').slice(0,2400):blind.background,
+    skills:blind.skills,tiring:blind.tiring,notes:blind.notes,trials:recentTrials(v)};
+  return JSON.parse(JSON.stringify(evidence,(k,value)=>typeof value==='string'?
+    redact(Finder.maskIdentity(value,role)):value));
 }
 function contextForCoach(){
   if(trial?.blind){
@@ -998,6 +1161,12 @@ function contextForCoach(){
     data.current={scene:r.scene,ask:r.ask,choices:r.options,answered:trial.answers};
   }
   if(!data.blind){
+    const role=current();
+    if(role){
+      data.currentCareer={name:role.name,experience:s.currentRole||s.background,
+        intent:directions[s.careerIntent]||'还未选择',motivation:s.driver,
+        assessment:Finder.assessCurrent(v,directory),paths:rolePaths(role),chosen:selectedPath()?.name};
+    }
     data.conflicts=picks().map(j=>Finder.conflict(v,j.name)).filter(Boolean);
     data.candidates=picks().filter(j=>v.checks[j.name]?.gate!=='blocked'&&!Finder.conflict(v,j.name)).map(j=>({name:j.name,duties:j.work,drain:j.drain,reason:j.reason,ratings:v.ratings[j.name],evidence:v.checks[j.name]}));
     const detail=C.withHours(savedReport||preview,v.hours);
@@ -1043,12 +1212,17 @@ function safeAdvice(o,candidates,provider,restoreState){
     if(restoreState)return null;
     throw Error('顾问返回的岗位名称与当前候选不符。原手册已保留，请重试。');
   }
-  return {summary,strengths:lines(o.strengths,4),question:field(o.question),actions:lines(o.actions,5),jobs,provider:field(provider).slice(0,160)||'AI 顾问'};
+  const result={summary,strengths:lines(o.strengths,4),question:field(o.question),actions:lines(o.actions,5),jobs,provider:field(provider).slice(0,160)||'AI 顾问'};
+  if(current(restoreState||s)){
+    if(restoreState&&field(o.independent))result.independent=field(o.independent);
+    if(field(o.crossCheck))result.crossCheck=field(o.crossCheck);
+  }
+  return result;
 }
 function parseReport(str,candidates){
   return safeAdvice(JSON.parse(str.slice(str.indexOf('{'),str.lastIndexOf('}')+1)),candidates,boot.provider);
 }
-let sessionMode='ask';
+let sessionMode='ask',analysisStage='';
 function historyForRequest(){
   return records.filter(m=>m.role!=='notice'&&!m.failed).slice(-8).map(m=>({role:m.role,text:redact(m.text.slice(0,1600))}));
 }
@@ -1062,6 +1236,7 @@ function openCoach(mode='ask',question=''){
   const analyzing=mode==='report';
   if(!question)question=mode==='reflect'?'从刚才的选择里，你发现了什么值得验证的优势？':analyzing?'请把这些选择和经历整理成一份有取舍的职业建议。':'';
   coach.innerHTML=`<div class="t-head"><h2>${isDoubao?'豆包职业顾问':'AI 职业顾问'}</h2>${act('hideCoach','收起','bare')}</div>
+    ${analyzing&&current()&&!trial?'<div class="fit-note">将调用两次模型。先隐去现职和年限看兴趣与作品，再结合职业经历和选择复核。</div>':''}
     <div class="t-small">${esc(boot.provider)} · ${trial?.blind?'盲测独立对话，仅提交已展示材料、已交作品和本题对话。':'发送会提交本页摘要、近期作品、问题和对话。'}${isDoubao?'由豆包处理，使用账号额度，对话可能保存至豆包。':'可能使用云端模型及账号额度。'}请先检查隐私。</div>
     ${isDoubao&&boot.canBind&&!trial?.blind&&!thread.started?'<label id="bindBox" class="t-small"><input type="checkbox" id="bindThread"> 接着启动时指定的豆包对话聊（可使用原会话上下文）</label>':''}
     <div class="t-row"><details><summary>查看将发送的资料</summary><pre id="outgoing"></pre></details><button class="bare" id="connectionCheck">检查本机连接</button></div>
@@ -1092,21 +1267,23 @@ function drawMessages(){
   if(!$('msgs'))return;
   const quick=trial?['这个任务该从哪里想起？','换个说法解释一下当前情境。']:['我擅长的和我喜欢的，有什么差别？','根据我现在的经历，下一步先验证什么？'];
   $('msgs').innerHTML=records.length?records.map(m=>`<div class="bubble ${m.role==='user'?'mine':''}">${esc(m.text)}</div>`).join(''):`<p>可以在任何一站提问。想从哪个问题聊起？</p>${quick.map((q,i)=>act('quick:'+i,q,'quick')).join('')}`;
-  if(busy)$('msgs').insertAdjacentHTML('beforeend','<div class="bubble">正在结合你的经历分析…</div>');
+  if(busy)$('msgs').insertAdjacentHTML('beforeend','<div class="bubble">'+(analysisStage||'正在结合你的经历分析…')+'</div>');
   $('submitQ').textContent=busy?'停止生成':sessionMode==='report'?'发送并分析手册':sessionMode==='reflect'?'发送并解读':'发送';
   $('forget').disabled=!!busy;$('askText').disabled=!!busy;
   $('connectionCheck').disabled=!!busy;
   $('answerTools').innerHTML=busy?'':records.at(-1)?.role==='notice'?`<div class="t-group">${act('localGuide',trial?'看本地提示':'查看本地线索','go')}${act('export','保存旅程')}</div>`:!trial&&lastPacket&&lastPacket.version===historyVersion?`<div class="t-group">${act('applyAI','采用建议，更新手册','go')}${act('declineAI','先不改','bare')}</div>`:
     records.at(-1)?.role==='assistant'&&!trial?`<div class="t-group">${act('useNote','记为待验证线索')}${act('askReport','整理成手册')}</div>`:'';
   $('msgs').scrollTop=$('msgs').scrollHeight;
-  $('outgoing').textContent=JSON.stringify({context:contextForCoach(),history:historyForRequest()},null,2);
+  const first=sessionMode==='report'?independentContext():null;
+  const packet={context:contextForCoach(),history:historyForRequest()};
+  $('outgoing').textContent=JSON.stringify(first?{'第一轮 · 独立初评':first,'第二轮 · 结合初评复核':packet}:packet,null,2);
 }
 async function askLocal(payload,signal){
   const options={mode:'same-origin',redirect:'error',cache:'no-store',referrerPolicy:'same-origin',signal};
   const body=JSON.stringify(payload);
   for(let attempt=0;attempt<2;attempt++){
     const headers={'Content-Type':'application/json','X-Compass-Token':boot.token};
-    if(isDoubao&&payload.mode!=='check'){
+    if(isDoubao&&payload.mode!=='check'&&payload.mode!=='fit'){
       headers['X-Compass-Conversation']=thread.key;
       if(thread.started)headers['X-Compass-Continue']='1';
       if($('bindThread')?.checked&&!thread.started&&!trial?.blind)headers['X-Compass-Bind']='1';
@@ -1136,10 +1313,19 @@ async function send(){
   const activeWork=trial?.work?trial:null,activeTurn=activeWork?.answers.length;
   const transferWork=!trial&&step===2&&mode==='ask'&&$('transferDraft')?.closest('details')?.open?s.trials.at(-1):null;
   const entry={role:'user',text:question};
+  const first=mode==='report'&&ctx.currentCareer?independentContext():null;
+  analysisStage=first?'1 / 2　正在独立分析兴趣和作品…':'';
   records.push(entry);$('askText').value='';lastPacket=null;
   busy=ctrl;drawMessages();
-  const timer=setTimeout(()=>ctrl.abort(),185000);
+  const timer=setTimeout(()=>ctrl.abort(),first?360000:185000);
   try{
+    if(first){
+      const initial=await askLocal({mode:'fit',context:first,history:[]},ctrl.signal);
+      if(busy!==ctrl||ctrl.signal.aborted)return;
+      if(ver!==historyVersion)throw Error('资料已更新，未发送第二轮。请重新分析。');
+      ctx.independent=redact(text(initial.text,900));
+      analysisStage='2 / 2　正在结合职业经历复核…';drawMessages();
+    }
     const result=await askLocal({mode,question,context:ctx,history},ctrl.signal);
     if(busy!==ctrl)return;
     if(isDoubao){
@@ -1149,9 +1335,11 @@ async function send(){
     }
     if(mode==='report'){
       const packet=parseReport(result.text,ctx.candidates||[]);
+      if(first)packet.independent=ctx.independent;
       const stale=ver!==historyVersion;
       lastPacket={version:ver,packet};
-      records.push({role:'assistant',text:[packet.summary,...packet.jobs.map(j=>j.name+' · '+j.why),packet.question,stale?'选择已更新。请重新分析当前资料。':''].filter(Boolean).join('\n\n')});
+      records.push({role:'assistant',text:[packet.independent&&'独立初评 · '+packet.independent,
+        packet.crossCheck&&'现职复核 · '+packet.crossCheck,packet.summary,...packet.jobs.map(j=>j.name+' · '+j.why),packet.question,stale?'选择已更新。请重新分析当前资料。':''].filter(Boolean).join('\n\n')});
     }else{
       if(activeWork&&trial===activeWork&&trial.answers.length===activeTurn)markHelp();
       else if(transferWork?.work&&transferWork===s.trials.at(-1)&&!transferWork.transfer){transferWork.transferHelp=true;saveDraft()}
@@ -1164,13 +1352,22 @@ async function send(){
     entry.failed=true;
     records.push({role:'notice',text:ctrl.signal.aborted?'已停止。原来的选择会保留。':e instanceof TypeError?'本机连接中断。请保存进度，确认服务已启动后重新载入。':e instanceof SyntaxError?'模型未按格式返回，暂未改动报告。可以重试。':e.message});
     if($('askText'))$('askText').value=draft?.question??question;
-  }finally{clearTimeout(timer);if(busy===ctrl){busy=null;drawMessages()}}
+  }finally{clearTimeout(timer);if(busy===ctrl){busy=null;analysisStage='';drawMessages()}}
 }
 function manageInput(e){
   const el=e.target,b=el.dataset;
   if(workInput(el,b))return;
   if(b.bind){
-    s[b.bind]=el.value;touch();refreshPortrait();
+    const roleField=b.bind==='currentRole'||b.bind==='background';
+    const old=roleField&&current()?.name;
+    s[b.bind]=el.value;
+    if(roleField&&!studentStage(s)){
+      const role=current();
+      if(role?.name!==old){s.careerIntent='';s.driver='';s.pathName=''}
+      if(isCurrent(s.focus,role))s.focus='';
+      if($('directionChoices'))$('directionChoices').innerHTML=directionChoices();
+    }
+    touch();refreshPortrait();
     if(step===4){$('planFocus').textContent=targetLabel();updateBudget()}
   }
   if(el.id==='effort'){s.hours=+el.value;$('hoursLabel').textContent=el.value+' 小时';touch({keepAdvice:true});refreshPortrait()}
@@ -1186,7 +1383,7 @@ function onAction(e){
   }
   if(a==='skipTrial'){trial=null;touch();return go(3)}
   if(a==='page')return go(i);
-  if(trial&&['blind','tryJob','test','seed','contrast'].includes(a))return go(2);
+  if(trial&&['blind','tryJob','test','seed','contrast','currentTrial'].includes(a))return go(2);
   if(a==='close')return sheet.close();
   if(a==='manage')return openManage();
   if(a==='localGuide')return localGuide();
@@ -1215,6 +1412,21 @@ function onAction(e){
   }
   if(a==='stage'){s.stage=Object.keys(C.stages)[i];delete s.weights;touch();return go(0,false)}
   if(a==='intent'){s.intent=el.textContent;touch();return go(0,false)}
+  if(a==='direction'&&Object.hasOwn(directions,arg)&&current()){
+    s.careerIntent=s.careerIntent===arg?'':arg;s.driver='';s.pathName='';
+    touch();return go(0,false);
+  }
+  if(a==='driver'&&drivers[i]){
+    s.driver=s.driver===drivers[i]?'':drivers[i];touch();return go(3,false);
+  }
+  if(a==='currentTrial'&&current())return freshPractice(false,current().name);
+  if(a==='currentRate'&&current())return rateJob(jobDirectory().find(j=>j.name===current().name));
+  if(a==='selectPath'){
+    const path=rolePaths(current())[i];
+    if(!path)return;
+    s.pathName=s.pathName===path.name?'':path.name;s.focus='';touch();go(3,false);
+    return message(s.pathName?'已加入计划，可在「定计划」查看。':'已移出计划。');
+  }
   if(a==='likes'||a==='dislikes'){avoid=a==='dislikes';return go(1,false)}
   if(a==='activity'){
     const v=events[i][0];toggle(avoid?s.dislike:s.like,v);
@@ -1244,7 +1456,7 @@ function onAction(e){
   if(a==='swap')return swapTask();
   if(a==='pause')return go(-1);
   if(a==='leave'){trial=null;touch();return go(2)}
-  if(a==='set'){const x=picks()[i].name;s.focus=s.focus===x?'':x;touch();return go(3,false)}
+  if(a==='set'){const x=picks()[i].name;s.focus=s.focus===x?'':x;s.pathName='';touch();return go(3,false)}
   if(a==='drop')return rejectDialog(picks()[i].name);
   if(a==='undo'){s.reject.pop();touch();return go(3,false)}
   if(a==='test')return freshPractice(false,picks()[i].name);

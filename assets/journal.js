@@ -108,7 +108,7 @@ function indexTools(){
 function explore(item){
   if(!item)return;
   $('query').value='';$('matches').replaceChildren();
-  const links=item.adjacent.split('、').map(lookup).filter(Boolean), opts=directory.filter(r=>r.sector===item.sector);
+  const links=item.adjacent.split('、').map(lookup).filter(x=>x&&x.name!==p.currentRole), opts=directory.filter(r=>r.sector===item.sector);
   $('map').innerHTML=`
     <div class="tools"><select id="sectors" aria-label="选择领域">${sectors.map((x,k)=>`<option value="${k}" ${x===item.sector?'selected':''}>${esc(x)}</option>`).join('')}</select>
     <select id="occupations" aria-label="选择职业">${opts.map((x,k)=>`<option value="${k}" ${x===item?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>
@@ -126,12 +126,45 @@ function pastActions(){
   const previous=(p.actionHistory||[]).filter(a=>!active.has(a));
   return more('过往行动',previous.map(a=>(done.has(a)?'已完成 · ':'未勾选 · ')+a));
 }
+function currentReview(){
+  if(!p.currentRole)return '';
+  const j=p.currentAssessment;
+  const [fit,ability]=j?C.partsOf(j):[null,null];
+  const change=p.careerIntent==='change',continueHere=!change&&j?.gate!=='blocked';
+  const paths=continueHere?p.careerPaths||[]:[];
+  const [first,...other]=(j?.evidence||[]).filter(x=>x!==j.why);
+  const review=other.find(x=>x.startsWith('结合现职复核 · '));
+  const prompt=!continueHere?'这份工作里，有哪些做法值得带到下一份工作？':
+    '想一件你做得很熟的事。如果可以自由选择，你还愿意每周重复它吗？';
+  return `<section id="roleReview">
+    ${heading(2,'现有职业评估')}
+    <div class="route">
+      <div><h3>${esc(p.currentRole)}</h3><p class="sub">岗位名称和年限不计入适合度。</p>
+        <div class="scores spacer">
+          <div class="row"><span>兴趣与工作方式</span><b>${fmt(fit)}</b></div>
+          <div class="row"><span>当前胜任</span><b>${fmt(ability)}</b></div>
+        </div>
+      </div>
+      <div>
+        ${first?`<p><b>${esc(first)}</b></p>`:''}
+        <p>${j?esc(j.why):'还缺少关于这份工作的体验记录。先回忆一次你亲自完成的任务。'}</p>
+        ${j?`<p><b>留意　</b>${esc(j.gap)}</p>`:''}
+        ${review?`<p>${esc(review)}</p>`:''}
+        ${more('更多现职判断依据',other.filter(x=>x!==review))}
+        <p class="note">${prompt}</p>
+        ${continueHere?`${j?`<p>${esc(j.try)}</p>`:''}<div class="tools"><button data-current="true">${window.journey?'试做一次现职任务':'带回对话体验现职'}</button></div>`:''}
+      </div>
+    </div>
+    ${paths.length?`<h3>${p.careerIntent==='switch'?'换个赛道，保留这份工作':'同一职业的不同方向'}</h3>
+      <div class="three">${paths.map(x=>`<div><b>${esc(x.name)}</b><p>${esc(x.work)}</p><p class="sub">试一试　${esc(x.try)}</p></div>`).join('')}</div>`:''}
+  </section>`;
+}
 function progressOnly(){
   const blind=p.mode?.includes('盲测');
   $('nav').hidden=true;
   $('lead').innerHTML=`<div class="kicker">${esc(p.stage)}　/　${esc(p.mode||'探索中')}</div><h1>${esc(p.title)}</h1><p>${esc(p.summary)}</p><button class="primary" id="continue">${blind?'继续盲测':'继续探索'}</button>`;
   $('book').innerHTML=`<section>${heading(1,'上次停在这里')}<p>${esc(p.hold)}</p>
-    ${more('已了解的情况',p.profile)}${more('待确认',p.questions)}${more('已完成的体验',p.trials)}${more('下一步',p.actions)}${pastActions()}${more('历史变化',p.history)}</section>`;
+    ${more('已了解的情况',p.profile)}${more('待确认',p.questions)}${more('已完成的体验',p.trials)}${more('下一步',p.actions)}${pastActions()}${more('历史变化',p.history)}</section>${currentReview()}`;
   $('continue').onclick=()=>follow(null,blind?'接着做盲测。若无法还原隐藏材料，请换一道同难度的新题。不要提前说职业名，先听感受再揭晓。':'从上次暂停的位置继续，先确认最关键的未知信息。');
 }
 function shiftMessage(a){
@@ -221,7 +254,7 @@ function income(){
     <details><summary>查看现金流假设</summary>${list(m.flow.map(([n,v])=>`连续 ${n} 个月，每月净额 ${yuan(v)}`))}</details></article>`).join('')||'<p>尚未建立这一类收入情景。</p>';
 }
 function render(next){
-  p=C.withHours(next,next?.hours);dragBase=null;tab=3;kind='首年';
+  p=C.withHours(C.separateCurrent(next),next?.hours);dragBase=null;tab=3;kind='首年';
   $('save').hidden=$('nav').hidden=!p;
   if(!p){
     $('lead').innerHTML='<div class="kicker">职业探索手册　/　离线版</div><h1>从上次的发现<br>继续出发</h1><p>把访谈生成的档案放进来，就能查看职业比较、练习计划和收入情景。</p><button class="primary" id="start">选择文件或粘贴 JSON</button>';
@@ -230,6 +263,8 @@ function render(next){
   document.title=p.title+' · 职业探索手册';
   w=(p.weights??C.stages[p.stage]).slice();done=new Set(p.completed??[]);
   if(!p.jobs.length&&!p.routes?.length&&!p.money?.length){progressOnly();return;}
+  const extra=p.currentRole?1:0,firstDirection=extra?'roleReview':'rank';
+  $('directionLink').href='#'+firstDirection;
   $('lead').innerHTML=`<div class="kicker">${p.demo?'<span class="stamp">虚构样例</span>　':''}${esc([p.date,p.mode,p.stage].filter(Boolean).join('　/　'))}</div>
     <h1>${esc(p.title).replace('，','，<wbr>')}</h1><p id="currentSummary">${esc(p.summary)}</p>
     <div class="tools"><button id="go" class="primary">比较职业方向 ↓</button><button id="next">下一步行动</button></div>`;
@@ -239,26 +274,27 @@ function render(next){
     <div class="three" id="currentProfile">${(p.profile||[]).map(x=>`<div>${esc(x)}</div>`).join('')}</div>
     ${more('体验中出现的线索',p.trials)}${more('还要验证什么',p.questions)}
     ${!p.profile?.length&&!p.questions?.length&&!p.hold?'<p>先记录一次你真正投入的经历。</p>':''}</section>
-    <section id="rank">${heading(2,'哪些方向值得试')}
+    ${currentReview()}
+    <section id="rank">${heading(2+extra,extra?'其他值得探索的职业':'哪些方向值得试')}
     <div class="split"><div><div class="tabs" id="tabs"></div><div id="ranking" aria-live="polite"></div></div>
     <div class="page"><div class="row"><b>综合榜权重</b><select id="preset" aria-label="切换权重情境">${Object.keys(C.stages).map(k=>`<option>${k}</option>`).join('')}<option disabled>自定义</option></select></div>
     <div id="weights">${C.axes.map((x,i)=>`<label>${x}<input id="w${i}" type="range" min="0" max="100"/><output id="o${i}"></output></label>`).join('')}</div>
     <div class="row"><small>调一项，其余按比例分配。</small><button id="reset">恢复初值</button></div></div></div>
     <div class="jobs">${p.jobs.map(card).join('')}</div>
     <aside id="explorer" class="explore"><div class="row"><h3>换一个方向看看</h3><input id="query" type="search" placeholder="搜索职业、别名或技能" aria-label="检索岗位档案和职业索引"></div><div id="matches" aria-live="polite"></div><div id="map"></div></aside><div class="tools spacer"><button id="restart">这些都不适合我</button><button id="blind">再试一次盲测</button></div></section>
-    <section id="plan">${heading(3,'走到下一站')}
+    <section id="plan">${heading(3+extra,'走到下一站')}
     ${p.routes?.length?`<div class="tune page"><label class="inline">每周投入<input type="range" min="0.5" max="${Math.max(40,p.hours||8)}" step="0.5" id="weekly" value="${p.hours??8}"><output id="hval"></output></label>
     <label class="inline">接受降薪<input type="range" min="0" max="100" value="100" id="cut"><output id="cval"></output></label>
     <label><input type="checkbox" id="bridge" checked>可经中间岗</label><label><input type="checkbox" id="full" checked>可脱产</label></div>
     <div id="paths"></div><p class="sub">按各阶段练习工时及额外等待估算，不保证入职时间。${p.hours?'':'未提供工时，暂用每周 8 小时试算。'}仅关联路线的收入情景会随工时调整。</p>`:'<p>尚未确定路线。可先验证最影响选择的一项能力。</p>'}</section>
-    <section id="cash">${heading(4,'换条路，收入会怎样')}
+    <section id="cash">${heading(4+extra,'换条路，收入会怎样')}
     ${earning.length?`<details><summary>增收潜力初筛</summary>${list(earning.map(x=>x.name+'　'+fmt(x.value)))}<small>综合收入、增长、交付能力、需求、稳定性、进入容易度。仅作初筛。</small></details>`:''}
     ${p.money?.length?`<div class="tabs spacer" id="mtabs"></div><div id="earnings"></div><p class="sub">按同口径累计净额比较，副业含保留的主业。折线按当前视图统一比例尺缩放，便于横向比较高低与回落。缺少的月份不外推。${p.baseline!=null?'现状每月 '+yuan(p.baseline)+'。':''}情景推演不保证实际收入。</p>`:'<p>缺少同地区、同职级的收入依据，暂不推算现金流。</p>'}</section>
-    <section id="review">${heading(5,'从这周开始')}
+    <section id="review">${heading(5+extra,'从这周开始')}
     ${(p.actions??[]).map((a,i)=>`<label class="tick"><input type="checkbox" data-done="${i}" ${done.has(a)?'checked':''}><span>${esc(a)}</span></label>`).join('')||'<p>先指出一个你想验证的判断。</p>'}
     ${pastActions()}${more('历史变化',p.history)}${more('依据和假设',p.sources)}
     <div class="tools spacer"><button id="resume" class="primary">准备下次复盘</button><button id="print">打印手册</button></div></section>`;
-  $('go').onclick=()=>$('rank').scrollIntoView();
+  $('go').onclick=()=>$(firstDirection).scrollIntoView();
   $('next').onclick=()=>$('review').scrollIntoView();
   $('preset').onchange=e=>{dragBase=null;w=C.stages[e.target.value].slice();tab=3;update()};
   $('reset').onclick=()=>{dragBase=null;w=(p.weights??C.stages[p.stage]).slice();tab=3;update()};
@@ -283,6 +319,8 @@ $('book').addEventListener('click',e=>{
   const d=e.target.dataset;
   if(d.tab!=null){tab=+d.tab;update()}
   if(d.kind){kind=d.kind;income()}
+  if(d.current==='true'&&p.currentRole&&p.careerIntent!=='change'&&p.currentAssessment?.gate!=='blocked')
+    return follow(p.currentAssessment||{name:p.currentRole},'请带我做一次现职任务体验，区分愿意重复的部分和已经熟练的部分。');
   if(d.test!=null)follow(p.jobs[d.test],'请带我做一次明牌职业体验。先让我独立尝试，卡住再提示。');
   if(d.skip!=null){
     const j=p.jobs[d.skip];

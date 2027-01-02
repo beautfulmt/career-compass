@@ -16,7 +16,7 @@ function build({token='',provider='',kind='',canBind=false,seed=null,draftId}={}
    .replace('<body>','<body><div id="trail" class="tourOnly"></div><div id="tourTools" class="tourOnly"></div><dialog id="sheet" class="tourOnly"></dialog><dialog id="coach" class="tourOnly"></dialog><div id="toast" class="tourOnly" role="status"></div>');
   if(token)html=html.replace("default-src 'none';","default-src 'none'; connect-src 'self';");
   const css=asset('trail.css').replace('@@MAP@@',asset('island.webp','base64')).replace('@@TILES@@',asset('vignettes.webp','base64'));
-  const js=['match.js','work.js','practice.js','trail.js'].map(f=>'<script class="tourOnly">'+asset(f)+'</script>').join('\n');
+  const js=['match.js','work.js','practice.js','paths.js','trail.js'].map(f=>'<script class="tourOnly">'+asset(f)+'</script>').join('\n');
   const config={token,provider,kind,canBind,seed,draftId,tasks:tasks(),work:asset("data/work.tsv")};
   html=html.replace('</head>',()=>'<style class="tourOnly">'+css+'</style></head>');
   return html.replace('</body>',()=>'<script id="boot" class="tourOnly" type="application/json">'+cleanJSON(config)+'</script>'+js+'</body>');

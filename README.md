@@ -4,7 +4,7 @@
 
 [下载 ZIP](https://github.com/beautfulmt/career-compass/archive/refs/heads/main.zip) · [快速体验](#快速体验) · [安装为 Skill](#安装为-skill) · [开启网页顾问](#开启网页顾问) · [看实际效果](#看实际效果)
 
-![职业漫游首页，探索地图上的五站分别是起点、找兴趣、做体验、看方向和定计划](docs/screenshots/map.png)
+![职业漫游首页，五站探索地图下方的轻量版、深度版和长期版可在同一屏内选择](docs/screenshots/map.png)
 
 ## 它能帮你做什么？
 

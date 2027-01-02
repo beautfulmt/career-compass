@@ -59,7 +59,10 @@ if [[ "$expected" == codex ]]; then
     exit 1
   fi
 fi
-(for n in {1..25}; do
+attempts=25
+if [[ "$expected" == workbuddy || "$expected" == dsh ]]; then attempts=50; fi
+(for ((n=0; n<attempts; n++)); do
+   kill -0 "$service_pid" 2>/dev/null || break
    if matches_provider started; then display_entry; break; fi
    sleep 0.4
  done) &

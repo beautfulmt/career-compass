@@ -11,9 +11,9 @@ description: 中文职业规划与转行咨询。适合“不知道适合什么�
 
 用户要直接聊天、只问一个具体问题或无法使用本机页面时，直接访谈。否则优先提供「职业漫游」。从本技能目录按 [互动页说明](references/interactive.md) 选择入口，不在页面和聊天重复提问。
 
-1. 用户指定豆包或处于豆包工作环境时，先用 `doubao auth status --verify` 确认登录，再后台启动 `node scripts/serve.js --provider doubao`。未登录就走离线方案，不静默换用 Codex。
-2. 同时配置了 `COMPASS_BASE_URL`、`COMPASS_MODEL` 时，使用兼容服务，后台启动 `node scripts/serve.js`。不输出密钥。仅配置一项时先说明缺项，不换用其他服务。
-3. 其余情况（包括 Codex、Claude Code、Antigravity）先检查 `codex login status`。确认已登录且用户可接受使用 Codex 后才后台启动 `node scripts/serve.js --provider codex`。不要假定其他宿主自带 Codex 登录或自动继承原模型。
+1. 按用户明确指定的提供方启动。未指定时，在 WorkBuddy、WorkBuddy Code、DeepSeek Harness 或豆包中优先使用对应宿主。在 WorkBuddy 中运行 `node scripts/serve.js --provider workbuddy`，在 DeepSeek Harness 中运行 `node scripts/serve.js --provider dsh`。这两个入口先用相同命令在 `serve.js` 后加 `--check` 确认 CLI 可用，登录在首次发送时验证。用独立任务在页面内续聊，不声称继承桌面聊天或同一型号。在豆包先用 `doubao auth status --verify` 确认登录，再运行 `node scripts/serve.js --provider doubao`。
+2. 用户选择兼容服务，或未指定提供方且无上述宿主时已配置兼容服务，用 `node scripts/serve.js`。要求 `COMPASS_BASE_URL` 和 `COMPASS_MODEL` 齐全，`COMPASS_PROVIDER` 留空。不输出密钥。配置不完整时说明缺项。
+3. 其余情况（包括 Codex、Claude Code、Antigravity）先检查 `codex login status`。确认已登录且用户可接受使用 Codex 后才使用 `node scripts/serve.js --provider codex`。指定的提供方不可用时直接提供离线方案，不静默换模型或改用 API 计费。
 4. 服务必须以后台守护进程运行，避免占住当前对话。按[互动页说明](references/interactive.md)探活 `/api/identity`，核实应用、端口和提供方。新启动的服务需确认是本次进程，专用服务返回 `reusable: false` 属正常情况。只有复用旧服务时才要求本次请求和旧服务都允许复用。确认后再给链接。
 5. 缺少可用登录、不能常驻、探活失败或本机不可达时，用 `node scripts/explore.js "<用户目录>/职业漫游.html"` 生成离线页，交付文件，由当前对话 AI 继续访谈和复盘。没有 Node 时直接在对话中进行。不要自动发送个人资料。
 

@@ -2,6 +2,8 @@
 
 **有些事你做得很好，但你愿意每天都做吗？** 职业漫游是一款中文职业规划 Skill。你可以先隐去职业名称，试做一段工作，再根据自己的选择、感受和过往经历，判断哪些方向值得投入。
 
+可以全程离线体验，也可以在网页里向 **Codex、豆包、WorkBuddy Code 或 DeepSeek dsh** 提问，结合试做结果继续追问。
+
 [下载 ZIP](https://github.com/beautfulmt/career-compass/archive/refs/heads/main.zip) · [快速体验](#快速体验) · [安装为 Skill](#安装为-skill) · [开启网页顾问](#开启网页顾问) · [看实际效果](#看实际效果)
 
 ![职业漫游首页，五站探索地图下方的轻量版、深度版和长期版可在同一屏内选择](docs/screenshots/map.png)
@@ -81,24 +83,48 @@ Claude Code 可按 Skill 指引开展访谈。网页实时顾问使用下节列�
 
 ## 开启网页顾问
 
-希望边做题边问 AI，可以直接启动本机页面，无需先把 Skill 安装到对话工具。准备好 Node.js，在仓库目录选择一种启动方式。
+在网页里做完一次模拟委托，就能把作品交给 AI 顾问，直接在同一页看反馈、追问和生成建议。**只需准备一个顾问**，无需同时安装四套工具。
 
-| 想用的顾问 | 首次准备 | 启动命令 | 启动后打开 |
+已经在支持本机命令的工具里安装了 Skill，可以直接说「用职业漫游开始一次深度探索，网页顾问使用 WorkBuddy Code」。想用 DeepSeek 时，把最后的名称换成「DeepSeek dsh」。
+
+### 选择启动方式
+
+也可以直接用下载的仓库，无需先安装 Skill。准备好 Node.js，在包含 `SKILL.md` 的文件夹打开终端。完成对应授权后，运行表中的一条命令，再打开终端显示的网址。使用期间保持终端运行，结束时按 `Ctrl+C`。
+
+| 顾问 | 首次准备 | 启动命令 | 默认地址 |
 | --- | --- | --- | --- |
 | Codex | 安装 [Codex CLI](https://developers.openai.com/codex/cli/)，运行 `codex login` | `node scripts/serve.js --provider codex` | [本机 4178](http://127.0.0.1:4178/) |
 | 豆包 | 安装 [豆包 CLI](https://www.npmjs.com/package/@bytedance/doubao-cli)，运行 `doubao login` 扫码 | `node scripts/serve.js --provider doubao` | [本机 4179](http://127.0.0.1:4179/) |
+| WorkBuddy Code | 安装[腾讯官方 CLI](https://cloud.tencent.com.cn/document/product/1831/137000)，在终端运行 `codebuddy` 登录 | `node scripts/serve.js --provider workbuddy` | [本机 4182](http://127.0.0.1:4182/) |
+| DeepSeek dsh | 准备 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的 `dsh` 命令，在 Harness 中登录 | `node scripts/serve.js --provider dsh` | [本机 4183](http://127.0.0.1:4183/) |
+
+macOS 也可以直接双击对应的启动器。Codex 默认用 `启动职业漫游.command`，其余三个入口分别是 `启动豆包职业漫游.command`、`启动WorkBuddy职业漫游.command` 和 `启动DeepSeek职业漫游.command`。
 
 <details>
-<summary><b>还没有安装命令行工具？展开查看安装命令</b></summary>
+<summary><b>首次安装命令行工具</b></summary>
 
-如果选择 Codex，运行以下两条命令。
+**WorkBuddy Code** 使用腾讯的 `codebuddy` 命令。已经登录 WorkBuddy 办公桌面端，首次使用命令行仍可能需要单独登录。完成登录后退出命令行对话，再运行上表中的启动命令。
+
+```sh
+npm install -g @tencent-ai/codebuddy-code
+codebuddy
+```
+
+**DeepSeek dsh** 需要 0.4.0-rc.2 或更新版本。已通过 DeepSeek Harness 桌面版启用 `dsh` 的用户可以跳过安装。使用 npm 前请核对 [dsh 的 Node.js 版本要求](https://www.npmjs.com/package/@deepseek-ai/dsh)，它可能高于离线页所需的 Node.js 18。
+
+```sh
+npm install -g @deepseek-ai/dsh
+dsh --version
+```
+
+**Codex**
 
 ```sh
 npm install -g @openai/codex
 codex login
 ```
 
-如果选择豆包，运行以下两条命令。即使已经登录豆包桌面端，首次使用 CLI 时也可能需要扫码。
+**豆包** 首次使用 CLI 时可能需要重新扫码。
 
 ```sh
 npm install -g @bytedance/doubao-cli --foreground-scripts
@@ -107,7 +133,32 @@ doubao login
 
 </details>
 
-macOS 用户也可双击 `启动职业漫游.command` 或 `启动豆包职业漫游.command`，在浏览器打开终端显示的地址。使用期间保持终端运行，结束后按 `Ctrl+C` 停止服务。[互动页说明](references/interactive.md)里还有兼容模型、端口和豆包续聊的设置方法。
+### WorkBuddy 和 dsh 怎么续聊？
+
+这两个入口使用本页近期对话，每次提问都启动独立任务。**不会接续桌面端原聊天，也不保证沿用原聊天的模型型号。** WorkBuddy Code 使用 CLI 默认型号。dsh 默认用 [DeepSeek 账号](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/llm/llm-deepseek-account/README.zh.md)和 `deepseek-flash`，登录失败时不会自动切到 API 计费。
+
+1. 打开「进度」确认当前顾问，再点「AI 顾问 → 查看将发送的资料」检查内容。
+2. 完成体验后，可以问「从我刚交的作品里，哪些能力有证据，哪些还需要再试一次？」
+3. 想把建议写进手册，点「整理成手册 → 发送并分析手册」。看过分析结果后，再决定是否「采用建议，更新手册」。
+
+这两个入口已用官方 CLI 和本机模拟服务验证页面回填，尚未用真实账号验证云端生成。
+
+<details>
+<summary><b>检查 WorkBuddy 或 dsh 连接，切换型号或端口</b></summary>
+
+按需运行其中一条检查命令。它只检查 CLI 是否可用、参数是否兼容，不提交经历。**首次发送问题时才验证账号授权。**
+
+```sh
+node scripts/serve.js --check --provider workbuddy
+node scripts/serve.js --check --provider dsh
+```
+
+- 提示找不到命令时，在启动 Skill 的同一终端运行 `codebuddy --version` 或 `dsh --version`，确认已安装并能从该终端调用。
+- 端口被占用时，可在启动命令末尾加 `--port 4184`，然后打开终端显示的新网址。
+- 要换顾问，先在「进度」里保存旅程，重新启动并载入档案。聊天原文不会随进度文件转移。
+- [互动页说明](references/interactive.md#workbuddy-与-deepseek-dsh)介绍了如何指定型号和主动启用 dsh API 模式。请勿把密钥粘贴到网页或聊天中。
+
+</details>
 
 ## 看实际效果
 

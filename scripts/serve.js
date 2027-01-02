@@ -10,6 +10,8 @@ const bad=()=>new PublicError(400,'提交内容格式不正确，请刷新页面
 const tooLarge=()=>new PublicError(413,'内容太长，请精简问题和材料。');
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const kindOf=model=>model.kind||(model.provider==='Codex'?'codex':'custom');
+const ports={codex:4178,doubao:4179,workbuddy:4182,dsh:4183};
+const needsDedicated=model=>!!(model.dedicated||model.canBind||kindOf(model)==='custom');
 async function readBody(req){
   if(Number(req.headers['content-length']||0)>bodyLimit)throw tooLarge();
   let n=0;const chunks=[];
@@ -28,7 +30,7 @@ async function readBody(req){
 }
 function createBridge({
   build=require('./explore.js').build,prompt=require('./prompts.js').prompt,
-  model=modelFromEnv(),seed,dedicated=!!(seed||model.canBind||kindOf(model)==='custom'),
+  model=modelFromEnv(),seed,dedicated=!!seed||needsDedicated(model),
   timeoutMs=165000,token=randomBytes(32).toString('hex')
 }={}){
   if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))throw Error('启动会话无效');
@@ -125,15 +127,15 @@ function createBridge({
   server.stop=()=>{active?.abort();server.close();server.closeAllConnections?.();};
   return server;
 }
-function start(args){
-  const inspect=args[0]==='--launch-info';
+async function start(args){
+  const inspect=args[0]==='--launch-info',check=args[0]==='--check';
   const env=normalizeEnv({...process.env});
   let port=env.COMPASS_PORT?Number(env.COMPASS_PORT):undefined,seedFile;
-  for(let i=inspect?1:0;i<args.length;i++){
+  for(let i=inspect||check?1:0;i<args.length;i++){
     if(args[i]==='--port')port=Number(args[++i]);
     else if(args[i]==='--provider'){
       env.COMPASS_PROVIDER=args[++i];
-      if(!['codex','doubao'].includes(env.COMPASS_PROVIDER))throw new PublicError(400,'可选提供方为 codex、doubao。');
+      if(!Object.hasOwn(ports,env.COMPASS_PROVIDER))throw new PublicError(400,'可选提供方为 codex、doubao、workbuddy、dsh。');
     }
     else if(args[i]==='--doubao-model'){
       env.COMPASS_DOUBAO_MODEL=args[++i];if(!env.COMPASS_DOUBAO_MODEL)throw new PublicError(400,'缺少豆包模型。');
@@ -141,18 +143,22 @@ function start(args){
     else if(args[i]==='--seed'){
       seedFile=args[++i];
       if(!seedFile)throw new PublicError(400,'请指定起始档案。');
-    }else throw new PublicError(400,'用法为 node scripts/serve.js [--provider codex|doubao] [--doubao-model 型号] [--port 端口] [--seed 起始档案.json]');
+    }else throw new PublicError(400,'用法为 node scripts/serve.js [--check | --launch-info] [--provider codex|doubao|workbuddy|dsh] [--doubao-model 型号] [--port 端口] [--seed 起始档案.json]');
   }
   const model=modelFromEnv(env);
   const kind=kindOf(model);
   if((env.COMPASS_DOUBAO_MODEL||env.COMPASS_DOUBAO_SESSION)&&kind!=='doubao')throw new PublicError(400,'豆包参数须与 --provider doubao 配套。');
-  port??=kind==='doubao'?4179:4178;
+  port??=ports[kind]??4178;
   if(!Number.isInteger(port)||port<1||port>65535)throw new PublicError(400,'端口需在 1 到 65535 之间。');
   // Share validation and precedence with the launcher. Never print or load a seed during this probe.
-  const dedicated=!!(seedFile||kind==='custom'||env.COMPASS_DOUBAO_MODEL||env.COMPASS_DOUBAO_SESSION);
+  const dedicated=!!(seedFile||needsDedicated(model)||env.COMPASS_DOUBAO_MODEL||env.COMPASS_DOUBAO_SESSION);
   if(inspect){
     console.log(kind,port,dedicated?'dedicated':'reuse');
     return;
+  }
+  if(check||model.preflight){
+    const result=await model.check(AbortSignal.timeout(15000));
+    if(check){console.log(result);return;}
   }
   let seed;
   if(seedFile){
@@ -168,7 +174,8 @@ function start(args){
   for(const name of ['SIGINT','SIGTERM'])process.once(name,()=>server.stop());
 }
 if(require.main===module){
-  try{start(process.argv.slice(2));}
-  catch(e){console.error(e instanceof PublicError?e.message:'无法启动，请核对 Node.js 版本与技能包。');process.exitCode=1;}
+  start(process.argv.slice(2)).catch(e=>{
+    console.error(e instanceof PublicError?e.message:'无法启动，请核对 Node.js 版本与技能包。');process.exitCode=1;
+  });
 }
 module.exports={createBridge,start};

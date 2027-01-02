@@ -2,6 +2,7 @@
 'use strict';
 const boot=JSON.parse($('boot').textContent), online=!!boot.token&&location.protocol==='http:';
 const isDoubao=online&&boot.kind==='doubao';
+const standalone=online&&['workbuddy','dsh'].includes(boot.kind);
 const pageKey=()=>isDoubao?Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''):'';
 let thread={key:pageKey(),started:false},previousThread=null,blindTask=null;
 function clearThread(){
@@ -1093,7 +1094,7 @@ function openManage(){
 }
 function modelHelp(){
   contents('模型连接与隐私',`<p>${online?'当前顾问使用 '+esc(boot.provider)+'。':'你打开的是离线 HTML。可继续体验、生成手册。要实时问答，请用技能包的本机启动器。'}</p>
-    <p>${isDoubao?'本机服务按需启动豆包 CLI。每次发送后进程退出，当前页面用会话编号续聊。豆包可能在账号里保留对话。清除本页对话会断开续接，不删除豆包内的历史。':'本机服务按当前配置处理问题，模型通常在云端，使用账号额度。'}点击发送或分析后，才提交本页摘要、作品、问题和最近几轮对话。</p>
+    <p>${isDoubao?'本机服务按需启动豆包 CLI。每次发送后进程退出，当前页面用会话编号续聊。豆包可能在账号里保留对话。清除本页对话会断开续接，不删除豆包内的历史。':standalone?'每次提问都会启动独立的命令行任务，靠本页记录续聊。不会接入桌面端的原对话。模型服务可能保留请求并使用账号或 API 额度。':'本机服务按当前配置处理问题，模型通常在云端，使用账号额度。'}点击发送或分析后，才提交本页摘要、作品、问题和最近几轮对话。</p>
     <p>自己的模型可以用兼容 Chat Completions 的服务，在启动前配置 COMPASS_BASE_URL、COMPASS_MODEL 和可选的 COMPASS_API_KEY。密钥只交给本机服务，勿粘到页面。</p><p class="t-small">切换前保存旅程，重开后载入。进度和报告是明文文件，分享前请检查内容。</p>`);
 }
 
@@ -1237,7 +1238,7 @@ function openCoach(mode='ask',question=''){
   if(!question)question=mode==='reflect'?'从刚才的选择里，你发现了什么值得验证的优势？':analyzing?'请把这些选择和经历整理成一份有取舍的职业建议。':'';
   coach.innerHTML=`<div class="t-head"><h2>${isDoubao?'豆包职业顾问':'AI 职业顾问'}</h2>${act('hideCoach','收起','bare')}</div>
     ${analyzing&&current()&&!trial?'<div class="fit-note">将调用两次模型。先隐去现职和年限看兴趣与作品，再结合职业经历和选择复核。</div>':''}
-    <div class="t-small">${esc(boot.provider)} · ${trial?.blind?'盲测独立对话，仅提交已展示材料、已交作品和本题对话。':'发送会提交本页摘要、近期作品、问题和对话。'}${isDoubao?'由豆包处理，使用账号额度，对话可能保存至豆包。':'可能使用云端模型及账号额度。'}请先检查隐私。</div>
+    <div class="t-small">${esc(boot.provider)} · ${trial?.blind?'盲测独立对话，仅提交已展示材料、已交作品和本题对话。':'发送会提交本页摘要、近期作品、问题和对话。'}${isDoubao?'由豆包处理，使用账号额度，对话可能保存至豆包。':standalone?'仅在本页续聊，可能使用云端账号或 API 额度。':'可能使用云端模型及账号额度。'}请先检查隐私。</div>
     ${isDoubao&&boot.canBind&&!trial?.blind&&!thread.started?'<label id="bindBox" class="t-small"><input type="checkbox" id="bindThread"> 接着启动时指定的豆包对话聊（可使用原会话上下文）</label>':''}
     <div class="t-row"><details><summary>查看将发送的资料</summary><pre id="outgoing"></pre></details><button class="bare" id="connectionCheck">检查本机连接</button></div>
     <div class="t-small" id="checkResult" role="status" hidden></div>
@@ -1249,7 +1250,7 @@ function openCoach(mode='ask',question=''){
   $('connectionCheck').onclick=async e=>{
     const el=e.currentTarget,out=$('checkResult');
     el.disabled=true;out.hidden=false;out.textContent='只检查本机页面与服务，不提交经历。';
-    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),isDoubao?20000:6500);
+    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),isDoubao||standalone?20000:6500);
     try{
       const result=await askLocal({mode:'check',context:{}},ctrl.signal);
       out.textContent=result.text;

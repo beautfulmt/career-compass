@@ -25,7 +25,7 @@ function windowsShim(filename){
   // Only use the JS entry point of an npm shim. Never pass user input to cmd.exe.
   try{
     const text=fs.readFileSync(filename,'utf8').slice(0,8192);
-    const m=/(?:%~dp0|%dp0%)[\\/]([^\r\n"%]+?\.(?:mjs|cjs|js))["']/i.exec(text);
+    const m=/(?:%~dp0|%dp0%)[\\/]([^\r\n"%]+?(?:\.(?:mjs|cjs|js)|[\\/]@tencent-ai[\\/]codebuddy-code[\\/]bin[\\/]codebuddy))["']/i.exec(text);
     if(m){
       const entry=path.resolve(path.dirname(filename),m[1].replace(/\\/g,path.sep));
       if(fs.existsSync(entry))return {command:process.execPath,prefix:[entry]};
@@ -202,10 +202,20 @@ async function compatibleReply(message,signal,endpoint,model,key){
 }
 function modelFromEnv(env=process.env){
   env=normalizeEnv(env);
-  const provider=env.COMPASS_PROVIDER?.trim().toLowerCase();
+  const compatible=!!(env.COMPASS_BASE_URL||env.COMPASS_MODEL||env.COMPASS_API_KEY);
+  let provider=env.COMPASS_PROVIDER?.trim().toLowerCase();
+  if(!provider&&!compatible){
+    const inDsh=env.DSH_SHELL==='1',inWorkBuddy=!!env.CODEBUDDY_SESSION_ID?.trim();
+    if(inDsh&&inWorkBuddy)throw new PublicError(400,'检测到多个宿主，请用 --provider 明确选择顾问。');
+    if(inDsh)provider='dsh';
+    if(inWorkBuddy)provider='workbuddy';
+  }
+  if((env.COMPASS_DSH_MODEL||env.COMPASS_DSH_AUTH)&&provider!=='dsh')throw new PublicError(400,'DeepSeek dsh 参数须与 --provider dsh 配套。');
+  if(env.COMPASS_WORKBUDDY_MODEL&&provider!=='workbuddy')throw new PublicError(400,'WorkBuddy 型号须与 --provider workbuddy 配套。');
+  if(provider==='workbuddy'||provider==='dsh')return require('./host-cli.js').makeHost(provider,env);
   if(provider==='doubao')return require('./doubao.js').makeDoubao(env);
   if(provider==='codex')return makeCodex(env);
-  if(provider)throw new PublicError(400,'请指定 codex 或 doubao，使用兼容服务时请留空。');
+  if(provider)throw new PublicError(400,'请选择 codex、doubao、workbuddy 或 dsh。使用兼容服务时请留空。');
   const base=env.COMPASS_BASE_URL,model=env.COMPASS_MODEL?.trim(),key=env.COMPASS_API_KEY;
   if(!base&&!model&&!key)return makeCodex(env);
   if(!base||!model||model.length>160||/[<>"'\x00-\x1f]/.test(model))throw new PublicError(400,'兼容模式需要 COMPASS_BASE_URL 和 COMPASS_MODEL。');
@@ -225,4 +235,4 @@ function modelFromEnv(env=process.env){
     },
     reply:(message,signal)=>compatibleReply(message,signal,endpoint,model,key)};
 }
-module.exports={modelFromEnv,makeCodex,normalizeEnv,resolveCli,authFailure,PublicError,timeout};
+module.exports={modelFromEnv,makeCodex,normalizeEnv,resolveCli,authFailure,PublicError,timeout,instruction};

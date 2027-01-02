@@ -2,15 +2,17 @@
 
 ## 先确认宿主与登录状态
 
-从技能目录运行，要求 Node.js 18+，无需安装 npm 依赖。听从用户选择，不因使用 Claude Code 或 Antigravity 就默认已有 Codex 账号。只检查配置是否齐全，不打印凭证。无法在用户电脑常驻运行时，直接走离线流程。
+从技能目录运行，Skill 需要 Node.js 18+，无第三方依赖。各模型的官方 CLI 需单独安装，运行环境按各自文档准备。听从用户选择，不因使用 Claude Code 或 Antigravity 就默认已有 Codex 账号。只检查配置是否齐全，不打印凭证。无法在用户电脑常驻运行时，直接走离线流程。
 
 | 优先顺序 | 启动之前 | 后台命令 | 端口和 kind |
 | --- | --- | --- | --- |
+| WorkBuddy 或 WorkBuddy Code | `node scripts/serve.js --check --provider workbuddy` | `node scripts/serve.js --provider workbuddy` | 4182，workbuddy |
+| DeepSeek Harness | `node scripts/serve.js --check --provider dsh` | `node scripts/serve.js --provider dsh` | 4183，dsh |
 | 指定豆包或在豆包工作中 | `doubao auth status --verify` 成功 | `node scripts/serve.js --provider doubao` | 4179，doubao |
 | 已配置兼容服务 | `COMPASS_BASE_URL` 和 `COMPASS_MODEL` 齐全，`COMPASS_PROVIDER` 留空 | `node scripts/serve.js` | 4178，custom |
 | 其他宿主，包括 Codex、Claude Code、Antigravity | `codex login status` 成功，确认使用此账号 | `node scripts/serve.js --provider codex` | 4178，codex |
 
-若指定的提供方不可用，直接回退到离线页。CLI 缺失、未登录或检查超时不应继续启动不可用的模型服务。豆包或 Codex 的桌面授权和 CLI 状态可能不同。
+用户的明确选择优先。WorkBuddy 和 dsh 的检查只确认命令及其参数，首次发问才验证授权。若指定的提供方不可用，直接回退到离线页。CLI 缺失、未登录或检查超时不应继续启动不可用的模型服务。豆包或 Codex 的桌面授权和 CLI 状态可能不同。
 
 ## 后台启动与探活
 
@@ -35,7 +37,7 @@ EOF
   else
     nohup node scripts/serve.js "$@" </dev/null >/dev/null 2>&1 &
     service_pid=$!
-    identity=$(probe --retry 4 --retry-connrefused --retry-delay 1 -H "X-Compass-Process: $service_pid")
+    identity=$(probe --retry 18 --retry-connrefused --retry-delay 1 -H "X-Compass-Process: $service_pid")
     check=sameProcess
   fi
   printf '%s' "$identity" | node -e '
@@ -69,11 +71,28 @@ node scripts/explore.js "<用户目录>/职业漫游.html"
 
 启动时默认空白。点击发送后，顾问可收到最近八条对话，以及导入档案和本次体验中最近四条已揭晓的记录。盲测进行中仅传当前题目、已做的选择和本轮对话。发送前可查看资料。首次绑定豆包时，还可能用到原会话的上下文。交付给他人的文件不得含预填资料。进度文件可通过「进度 → 载入档案」恢复，报告 HTML 可单独阅读。
 
-macOS 启动器只复用同一提供方明确标记为可复用的服务。指定起始档案、兼容端点、豆包模型或续接会话时使用独立端口。已有专用服务或旧版服务占用端口时，可在终端指定其他空闲端口，例如 `./启动职业漫游.command --port 4180`。
+macOS 启动器只复用同一提供方明确标记为可复用的服务。WorkBuddy、dsh、指定起始档案、兼容端点、豆包模型或续接会话时使用独立端口。已有专用服务或旧版服务占用端口时，可在终端指定其他空闲端口，例如 `./启动职业漫游.command --port 4180`。
 
 - Codex 用短时只读任务，禁用审批与 MCP 并拦截非文字操作。遇到旧版不支持的选项时，仅在生成开始前，使用最小只读参数重试一次。使用账号额度，可能需要联网。[非交互调用](https://developers.openai.com/codex/noninteractive/) · [认证](https://developers.openai.com/codex/auth/)
-- 如用户已有兼容 Chat Completions 的模型服务，进程环境中提供 COMPASS_BASE_URL 和 COMPASS_MODEL，可选 COMPASS_API_KEY。地址为 HTTPS 或本机 HTTP（例如 http://127.0.0.1:11434/v1），自动追加 /chat/completions。示例仅说明地址格式，模型名需使用实际已安装或已开通的名称。始终从安全的环境配置读取密钥，禁止要求贴到网页、聊天、脚本或报告。切换后重启服务并重新载入进度。未提供兼容参数时只使用 Codex，不静默回退到其他提供商。
+- 如用户已有兼容 Chat Completions 的模型服务，进程环境中提供 COMPASS_BASE_URL 和 COMPASS_MODEL，可选 COMPASS_API_KEY。地址为 HTTPS 或本机 HTTP（例如 http://127.0.0.1:11434/v1），自动追加 /chat/completions。示例仅说明地址格式，模型名需使用实际已安装或已开通的名称。始终从安全的环境配置读取密钥，禁止要求贴到网页、聊天、脚本或报告。切换后重启服务并重新载入进度。未指定提供方、未配置兼容服务且未识别到 WorkBuddy 或 dsh 环境时，启动脚本默认选择 Codex。已选提供方不可用时，不静默切换。
 - 仅在用户明确指定本机起始摘要文件时，通过 `--seed` 读取。优先使用页内导入，不把摘要、密钥、用户对话或会话编号打包。不要自动代发真实材料做测试。
+
+## WorkBuddy 与 DeepSeek dsh
+
+选择与启动宿主对应的入口。用户指定的 `--provider` 优先于 `COMPASS_PROVIDER`。两者都没有且未配置兼容服务时，启动脚本可根据 `CODEBUDDY_SESSION_ID` 或 `DSH_SHELL=1` 识别相应环境。两种标记同时存在时必须明确选择。标记仅用于选入口，不发送会话编号。启动后在「进度」或顾问面板确认提供方。保持页面打开即可连续追问，每次发送用新的临时目录和独立任务，不续接原桌面会话，不自动重发失败的问题。提交前可预览资料，模型服务可能使用额度或保留请求。
+
+### WorkBuddy Code
+
+1. 使用腾讯[官方 CLI](https://cloud.tencent.com.cn/document/product/1831/137000)，命令名是 `codebuddy`。如果没有，在用户同意后用 `npm install -g @tencent-ai/codebuddy-code` 安装。首次在终端启动 `codebuddy` 按提示登录。仅登录 WorkBuddy 桌面端不保证可用。
+2. 运行 `node scripts/serve.js --provider workbuddy` 或在 macOS 双击「启动WorkBuddy职业漫游.command」。使用 CLI 默认型号，用户已确认型号时可在启动前用 `COMPASS_WORKBUDDY_MODEL` 指定。该入口不连接 WorkBuddy 办公桌面端的本地助理。
+3. 按[命令参考](https://cloud.tencent.com.cn/document/product/1831/137026)使用单次文本任务，禁用内置工具、外部 MCP 配置和会话持久化，忽略个人项目设置。只解析最终答复。按 2.193.0 验证。
+
+### DeepSeek Harness
+
+1. 使用官方 [dsh](https://github.com/deepseek-ai/deepseek-harness) 命令。桌面版可在应用内管理 dsh 命令。未安装时经用户同意也可用 `npm install -g @deepseek-ai/dsh`。需要 0.4.0-rc.2 或更新版本。该测试版 npm 包要求 Node.js ^24.22.3 或 >=26.13.1。
+2. 默认使用同一 dsh 主目录的 [DeepSeek 账号](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/llm/llm-deepseek-account/README.zh.md)。先在 DeepSeek Harness 登录，再运行 `node scripts/serve.js --provider dsh` 或在 macOS 双击「启动DeepSeek职业漫游.command」。默认型号为 `deepseek-flash`，用户确认其他可用型号时设置 `COMPASS_DSH_MODEL`。
+3. 仅在用户明确选择 API 计费时设置 `COMPASS_DSH_AUTH=api`，由 dsh 读取已安全配置的 `DEEPSEEK_API_KEY`。不会从账号模式自动切换。未登录、缺失密钥或版本不符时，修正配置后再手动发送。
+4. 通过[单次调用](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.zh.md)的临时补丁选择授权方式、关闭工具及会话上传，临时会话在请求结束后清理。不修改用户的全局补丁。仅使用可信的官方 CLI 和本机配置。
 
 ## 豆包版
 

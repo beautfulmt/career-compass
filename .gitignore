@@ -9,6 +9,8 @@
 !/scripts/
 !/启动职业漫游.command
 !/启动豆包职业漫游.command
+!/启动WorkBuddy职业漫游.command
+!/启动DeepSeek职业漫游.command
 **/.DS_Store
 **/.env*
 **/*.log

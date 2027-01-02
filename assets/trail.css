@@ -34,7 +34,11 @@
 #trail .t-mode.chosen,#trail .t-mode:hover{background:#e7efdf;border-color:var(--main);box-shadow:inset 0 0 0 1px var(--main)}
 .t-mode b{font-size:17px}.t-mode small{display:block;margin-top:4px}.t-radio{width:16px;height:16px;flex:none;border-radius:50%;box-shadow:0 0 0 1px var(--main);border:4px solid var(--paper)}
 .chosen .t-radio{background:var(--main)}
-.t-tab{margin:20px 0 35px;flex-wrap:nowrap;gap:10px}
+/* Keep only the steps pinned. Reserve the same space for the portrait and keyboard focus. */
+#trail{--steps-height:50px}
+@media(max-width:760px){#trail{--steps-height:64px}}
+.t-tab{position:sticky;top:0;z-index:8;background:var(--paper);box-shadow:0 6px var(--paper);min-height:var(--steps-height);margin:20px 0 35px;flex-wrap:nowrap;gap:10px}
+.t-main :is(button,input,textarea,select,summary){scroll-margin-top:var(--steps-height)}
 #trail .t-page{position:relative;flex:1;display:flex;align-items:center;justify-content:center;border:0;border-radius:0;gap:10px;border-bottom:2px solid var(--line);color:var(--muted);padding:11px 0}
 .t-page .t-number{background:var(--dust);color:var(--g)}
 #trail .t-page.here{color:var(--orange);border-color:var(--orange);font-weight:bold}
@@ -51,7 +55,7 @@
 #trail .end-row{margin-top:28px;border-top:1px solid var(--line);padding-top:18px}
 .t-note{padding:16px 18px;background:#f1ecdc;border-left:3px solid #df9865;border-radius:0 9px 9px 0;margin:12px 0 20px;line-height:1.75}
 .t-note small{display:block;margin-bottom:3px}
-.t-journal{background:#e9efe3;border-radius:16px;padding:24px;position:sticky;top:16px}
+.t-journal{background:#e9efe3;border-radius:16px;padding:24px;position:sticky;top:calc(var(--steps-height) + 16px)}
 .t-journal h3{font-size:24px;margin-bottom:8px}.t-journal .t-row{margin:0 0 14px}
 .t-journal .item{border-top:1px solid #1641352c;padding:13px 0;font-size:15px}
 .t-journal .item b{display:block;font-size:13px;color:#386454;margin-bottom:4px}

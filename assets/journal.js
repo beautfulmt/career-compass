@@ -85,6 +85,7 @@ function lookup(name){
 const occupations=JSON.parse($('indexData').textContent);
 function indexTools(){
   const q=$('query');
+  $('sectors').onchange=e=>explore(directory.find(x=>x.sector===sectors[+e.target.value]));
   function searchRoles(){
     const term=q.value.trim().toLowerCase();
     const matches=term?directory.filter(x=>[x.name,x.aliases,x.work,x.skills].some(t=>t.toLowerCase().includes(term))).sort((a,b)=>Number(b.name.includes(term))-Number(a.name.includes(term))).slice(0,8):[];
@@ -109,15 +110,15 @@ function explore(item){
   if(!item)return;
   $('query').value='';$('matches').replaceChildren();
   const links=item.adjacent.split('、').map(lookup).filter(x=>x&&x.name!==p.currentRole), opts=directory.filter(r=>r.sector===item.sector);
+  $('sectors').value=String(sectors.indexOf(item.sector));
+  $('occupations').innerHTML=opts.map((x,k)=>`<option value="${k}" ${x===item?'selected':''}>${esc(x.name)}</option>`).join('');
+  $('occupations').disabled=false;
+  $('occupations').onchange=e=>explore(opts[+e.target.value]);
   $('map').innerHTML=`
-    <div class="tools"><select id="sectors" aria-label="选择领域">${sectors.map((x,k)=>`<option value="${k}" ${x===item.sector?'selected':''}>${esc(x)}</option>`).join('')}</select>
-    <select id="occupations" aria-label="选择职业">${opts.map((x,k)=>`<option value="${k}" ${x===item?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>
     <div class="tree"><div class="root"><strong>${esc(item.name)}</strong><p>${esc(item.work)}</p><small>常见消耗 · ${esc(item.drain)}</small></div>
-    <div class="branches">${links.map((x,k)=>button(x.name,`data-link="${k}"`)).join('')}</div></div>
+    ${links.length?`<div class="branches">${links.map((x,k)=>`<div class="branch">${button(x.name,`data-link="${k}"`)}</div>`).join('')}</div>`:''}</div>
     <div class="extra"><p><b>入门作品　</b>${esc(item.entry)}</p>
     <p><b>试一试　</b>${esc(item.trial)}</p><div class="tools spacer"><button id="goTrial" class="primary">${window.journey?'在页内体验':'带回对话体验'}</button><small>相邻岗位仅供探索，尚未验证个人匹配。</small></div></div>`;
-  $('sectors').onchange=e=>explore(directory.find(x=>x.sector===sectors[+e.target.value]));
-  $('occupations').onchange=e=>explore(opts[+e.target.value]);
   $('explorer').querySelectorAll('[data-link]').forEach(el=>el.onclick=()=>explore(links[+el.dataset.link]));
   $('goTrial').onclick=()=>follow(item,'我在相邻职业里发现了这个方向。请把它和我已有的经历对照，再给我一次明牌体验。');
 }
@@ -281,7 +282,19 @@ function render(next){
     <div id="weights">${C.axes.map((x,i)=>`<label>${x}<input id="w${i}" type="range" min="0" max="100"/><output id="o${i}"></output></label>`).join('')}</div>
     <div class="row"><small>调一项，其余按比例分配。</small><button id="reset">恢复初值</button></div></div></div>
     <div class="jobs">${p.jobs.map(card).join('')}</div>
-    <aside id="explorer" class="explore"><div class="row"><h3>换一个方向看看</h3><input id="query" type="search" placeholder="搜索职业、别名或技能" aria-label="检索岗位档案和职业索引"></div><div id="matches" aria-live="polite"></div><div id="map"></div></aside><div class="tools spacer"><button id="restart">这些都不适合我</button><button id="blind">再试一次盲测</button></div></section>
+    <aside id="explorer" class="explore">
+      <div class="explore-head"><h3>换一个方向看看</h3>
+        <div class="explore-fields">
+          <span class="role-select"><select id="sectors" aria-label="选择领域"><option value="" disabled selected>选择领域</option>${sectors.map((x,k)=>`<option value="${k}">${esc(x)}</option>`).join('')}</select></span>
+          <span class="role-select"><select id="occupations" aria-label="选择职业" disabled><option value="">选择职业</option></select></span>
+          <span class="role-search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+            <input id="query" type="search" placeholder="搜索职业、别名或技能" aria-label="检索岗位档案和职业索引">
+          </span>
+        </div>
+      </div>
+      <div id="matches" aria-live="polite"></div><div id="map"></div>
+    </aside><div class="tools spacer"><button id="restart">这些都不适合我</button><button id="blind">再试一次盲测</button></div></section>
     <section id="plan">${heading(3+extra,'走到下一站')}
     ${p.routes?.length?`<div class="tune page"><label class="inline">每周投入<input type="range" min="0.5" max="${Math.max(40,p.hours||8)}" step="0.5" id="weekly" value="${p.hours??8}"><output id="hval"></output></label>
     <label class="inline">接受降薪<input type="range" min="0" max="100" value="100" id="cut"><output id="cval"></output></label>
